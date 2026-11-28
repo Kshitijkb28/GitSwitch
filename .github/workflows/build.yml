@@ -452,11 +452,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # find, not a ** glob: the macOS runner's bash is 3.2, which has no
+        # globstar (v0.2.0's macOS leg stopped here).
         run: |
-          shopt -s globstar nullglob
           v="${GITHUB_REF_NAME#v}"
           up=()
-          for sig in src-tauri/target/**/release/bundle/**/*.sig; do
+          while IFS= read -r sig; do
             f="${sig%.sig}"
             case "$f" in
               *.app.tar.gz)
@@ -466,7 +467,7 @@ jobs:
                 up+=("$RUNNER_TEMP/$n" "$RUNNER_TEMP/$n.sig") ;;
               *) up+=("$f" "$sig") ;;
             esac
-          done
+          done < <(find src-tauri/target -path '*/release/bundle/*' -name '*.sig' -type f)
           [ ${#up[@]} -gt 0 ] || { echo "::error::the build wrote no updater files (.sig)"; exit 1; }
           printf '%s\n' "${up[@]}"
           gh release upload "$GITHUB_REF_NAME" "${up[@]}" --clobber --repo "$GITHUB_REPOSITORY"
