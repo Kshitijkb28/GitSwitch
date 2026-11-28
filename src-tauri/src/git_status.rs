@@ -1003,13 +1003,15 @@ fn seconds_since(path: &Path) -> Option<u64> {
     modified.elapsed().ok().map(|d| d.as_secs())
 }
 
-/// Whether git refused a status because of a submodule whose `.git` leads
-/// to no repository (an interrupted download): the status inside it failed,
-/// its `.git` folder is not a repository, or its `.git` file names none.
-/// Git 2.56 words the last one "gitfile does not point to a valid
-/// repository"; before, it said "not a git repository".
+/// Whether git refused a status because of a submodule whose download was
+/// interrupted: the status inside it failed, or its `.git` file names no
+/// repository. Git 2.56 words the second "gitfile does not point to a valid
+/// repository"; before, it said "not a git repository". A submodule folder
+/// with a `.git` folder git does not recognise ("not recognized as a git
+/// repository") is not one of these: its status gets git's own answer, as in
+/// a terminal (hostile.sh).
 fn submodule_refused_status(stderr: &str) -> bool {
-    ["failed in submodule", "not a git repository", "gitfile does not point to a valid repository", "not recognized as a git repository"].iter().any(|m| stderr.contains(m))
+    ["failed in submodule", "not a git repository", "gitfile does not point to a valid repository"].iter().any(|m| stderr.contains(m))
 }
 
 /// Everything the Changes page needs about one repository, in one call.
@@ -1518,17 +1520,17 @@ mod tests {
     use super::*;
 
     /// The same interrupted download, as git 2.52 and git 2.56 refuse its
-    /// status, and the other ways a submodule's `.git` can lead nowhere.
+    /// status; a `.git` folder git does not recognise keeps git's own answer.
     #[test]
     fn a_submodule_leading_nowhere_is_recognised_in_every_wording() {
         for said in [
             "fatal: not a git repository: sub/../.git/modules/victim",
             "fatal: gitfile does not point to a valid repository: sub/.git",
-            "fatal: 'sub/.git' not recognized as a git repository",
             "fatal: 'git status --porcelain=2' failed in submodule sub",
         ] {
             assert!(submodule_refused_status(said), "{}", said);
         }
+        assert!(!submodule_refused_status("fatal: 'sub/.git' not recognized as a git repository"));
         assert!(!submodule_refused_status("fatal: unable to read tree 0123456789abcdef"));
         assert!(!submodule_refused_status(""));
     }
