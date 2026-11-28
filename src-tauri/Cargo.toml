@@ -1,6 +1,6 @@
 [package]
 name = "gitswitch"
-version = "0.1.0"
+version = "0.2.0"
 description = "Switch git identities automatically per folder — multiple GitHub accounts, zero manual switching"
 authors = ["Kshitij Bhardwaj"]
 edition = "2021"
