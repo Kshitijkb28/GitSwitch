@@ -241,19 +241,32 @@ import sys, json
 d = json.load(open(sys.argv[1]))["value"]
 code, size, took, speed = sys.argv[2].split()
 size, took, speed, sysrx, secs = int(size), float(took), float(speed), int(sys.argv[3] or 0), float(sys.argv[4])
-busy = [s["down"] for s in d["samples"] if s["down"] > 0.25 * speed]
+samples = d["samples"]
+busy = [s["down"] for s in samples if s["down"] > 0.25 * speed]
 avg = sum(busy) / len(busy) if busy else 0.0
 moved = (d.get("moved") or [0, 0])[0]
 end = (d.get("counters_at_end") or [0, 0])[0]
+# What the speeds shown add up to: each sample's rate over its own second.
+ts = [0.0] + [s["t"] for s in samples]
+shown = sum(s["down"] * (ts[i + 1] - ts[i]) for i, s in enumerate(samples))
 # A monitor shows what crosses the adapter, as Task Manager does: curl's
 # bytes, plus TLS and TCP, plus whatever a lossy network sent twice (Docker
 # Desktop's network resends a fifth on a busy host). So the speed to expect is
 # curl's, scaled by the adapter's bytes over curl's.
 wire = moved / size if size else 1.0
 expect = speed * wire
-print(f"download: HTTP {code}, {size} bytes in {took:.2f}s = {speed/1e6:.2f} MB/s; the adapter carried {moved} bytes ({wire:.3f}x), so {expect/1e6:.2f} MB/s across it; GitSwitch showed {avg/1e6:.2f} MB/s over {len(busy)} s; system counter - GitSwitch's last = {sysrx - end}")
+print(f"download: HTTP {code}, {size} bytes in {took:.2f}s = {speed/1e6:.2f} MB/s; the adapter carried {moved} bytes ({wire:.3f}x), so {expect/1e6:.2f} MB/s across it; GitSwitch showed {avg/1e6:.2f} MB/s over {len(busy)} s, {shown/1e6:.1f} MB in all; system counter - GitSwitch's last = {sysrx - end}")
 print("download", code == "200" and size > 0)
-print("speed", bool(busy) and abs(avg - expect) <= 0.15 * expect)
+if took >= 3:
+    # Long enough for a once-a-second monitor to show the rate itself.
+    print("speed", bool(busy) and abs(avg - expect) <= 0.15 * expect)
+else:
+    # Over in under three seconds (a datacenter link: 50 MB in 0.3 s), the
+    # download is spread over the seconds it fell in, so no sample can show
+    # curl's rate. What GitSwitch showed must still add up to what crossed the
+    # adapter, and its busiest second must have carried the download.
+    peak = max((s["down"] for s in samples), default=0.0)
+    print("speed", abs(shown - moved) <= 0.15 * max(moved, 1) and peak >= size / (took + 2))
 # All of curl's bytes fell in the watch only when the download fit inside it.
 print("bytes", (took + 4 > secs) or (moved >= 0.99 * size))
 print("counter", sysrx == 0 or abs(sysrx - end) <= max(0.02 * max(moved, 1), 2_000_000))
