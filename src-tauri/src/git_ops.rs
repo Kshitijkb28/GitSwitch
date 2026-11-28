@@ -1098,7 +1098,24 @@ pub async fn stage(repo_path: &str, paths: Vec<String>, allow_markers: bool) -> 
             conflicted_before.len()
         ));
     }
+    let skipped = skipped_ignored_submodules(&out.stderr);
+    if !skipped.is_empty() {
+        detail.push_str(&format!(
+            " Git left out {}: .gitmodules sets ignore = all for it, and git adds such a submodule only when forced (in a terminal: git add -f -- <path>).",
+            skipped.join(", ")
+        ));
+    }
     Ok(OpResult::done("Staged.", detail, after))
+}
+
+/// The submodules git 2.54 and later left out of a `git add`, without an
+/// error, because their .gitmodules entry says `ignore = all`.
+fn skipped_ignored_submodules(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .filter_map(|l| l.trim().trim_start_matches("hint:").trim().strip_prefix("Skipping submodule due to ignore=all:").map(|p| p.trim().to_string()))
+        .filter(|p| !p.is_empty())
+        .collect()
 }
 
 /// Explicitly separate from `stage`, so "stage everything" can never happen by
@@ -3236,7 +3253,7 @@ pub(crate) async fn commit_resolved_pick(repo: &std::path::Path) -> bool {
     if !stop_is_open(repo).await {
         return false;
     }
-    let unstaged = GitCmd::at(repo).pinned().args(["diff", "--quiet", "--ignore-submodules", "--"]).run().await.map(|o| o.code != 0).unwrap_or(true);
+    let unstaged = GitCmd::at(repo).pinned().explicit().args(["diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules", "--"]).run().await.map(|o| o.code != 0).unwrap_or(true);
     if unstaged {
         return false;
     }
@@ -3296,7 +3313,7 @@ pub async fn continue_op(repo_path: &str, allow_markers: bool) -> Result<OpResul
         // over them. So a rebase skips only over a tree git calls clean, and
         // a check git could not answer counts as edits.
         if op.kind.starts_with("rebase") {
-            let unstaged = GitCmd::at(repo_path).pinned().args(["diff", "--quiet", "--ignore-submodules", "--"]).run().await.map(|o| o.code != 0).unwrap_or(true);
+            let unstaged = GitCmd::at(repo_path).pinned().explicit().args(["diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules", "--"]).run().await.map(|o| o.code != 0).unwrap_or(true);
             if unstaged {
                 return Ok(OpResult::refused(
                     refuse(
@@ -3417,6 +3434,16 @@ pub async fn init_repo(path: &str) -> Result<InitOutcome, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// git 2.54's words when `git add` leaves out a submodule set to
+    /// `ignore = all` (it exits 0): the Stage result names it.
+    #[test]
+    fn a_submodule_git_left_out_of_stage_is_named() {
+        let said = "hint: Skipping submodule due to ignore=all: libs/core\nhint: Use --force if you really want to add the submodule.\nhint: Disable this message with \"git config set advice.addIgnoredFile false\"\n";
+        assert_eq!(skipped_ignored_submodules(said), vec!["libs/core".to_string()]);
+        assert!(skipped_ignored_submodules("").is_empty());
+        assert!(skipped_ignored_submodules("warning: in the working copy of 'a.txt', LF will be replaced by CRLF").is_empty());
+    }
 
     #[test]
     fn a_staged_rename_is_acted_on_under_both_names_and_a_copy_under_one() {
