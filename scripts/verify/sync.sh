@@ -853,10 +853,13 @@ for world in tj tk; do
   for n in one two; do printf '%s\n' "$n" >> "$W/upstream/A/A.txt"; git -C "$W/upstream/A" commit -qam "A: $n"; done; git -C "$W/upstream/A" push -q origin main 2>/dev/null
   ONE="$(git -C "$W/upstream/A" rev-parse HEAD~1)"; TWO="$(head_of "$W/upstream/A")"
   if [ "$world" = tj ]; then git -C "$W/upstream" config -f .gitmodules submodule.A.ignore all; git -C "$W/upstream" add .gitmodules; fi
-  git -C "$W/upstream" add A >/dev/null; git -C "$W/upstream" commit -qm "super: A at two"; git -C "$W/upstream" push -q origin main 2>/dev/null
+  # add -f: git 2.54 and later add a submodule set to ignore=all only when forced.
+  git -C "$W/upstream" add -f A >/dev/null; git -C "$W/upstream" commit -qm "super: A at two"; git -C "$W/upstream" push -q origin main 2>/dev/null
   git -C "$W/local" pull -q --ff-only 2>/dev/null; git -C "$W/local/A" fetch -q origin 2>/dev/null; git -C "$W/local/A" merge -q --ff-only "$TWO"
+  git -C "$W/local/A" reset -q --hard "$ONE"; git -C "$W/local" add -f A; git -C "$W/local" commit -qm "pin A back to one"
+  # Set once the commit is made: an older git (2.34) lets this setting hide
+  # the staged pointer from `git commit` itself, and no commit would be made.
   [ "$world" = tk ] && git -C "$W/local" config diff.ignoreSubmodules all
-  git -C "$W/local/A" reset -q --hard "$ONE"; git -C "$W/local" add A; git -C "$W/local" commit -qm "pin A back to one"
   printf 'u\n' > "$W/upstream/up.txt"; git -C "$W/upstream" add up.txt; git -C "$W/upstream" commit -qm "super: unrelated"; git -C "$W/upstream" push -q origin main 2>/dev/null
   OUT=$(probe sync_plan "$W/local")
   ok "($world) my pin is previewed as kept" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print([(c['subject'],c['already_upstream']) for c in d['superproject']['own_commits']])")" "[('pin A back to one', False)]"
@@ -1318,11 +1321,14 @@ ok "a stop committed by hand is carried on, not called resolved into nothing" "$
 # Several pointer commits of mine, with upstream moving the pointer too: the
 # submodule is rebased once, and each commit records the rewritten copy of the
 # commit it pointed at. Fixture: A at a0; upstream adds u1 to A and bumps.
-multi_world() {  # multi_world <name> <n own A commits, each sealed by a pointer commit>
+multi_world() {  # multi_world <name> <n own A commits, each sealed by a pointer commit> [ignore-all]
   mini "$1" A
   local W="$SB/$1"
   printf 'u1\n' > "$W/upstream/A/up.txt"; git -C "$W/upstream/A" add -A >/dev/null; git -C "$W/upstream/A" commit -qm "A: u1"; git -C "$W/upstream/A" push -q origin main 2>/dev/null
-  git -C "$W/upstream" add A >/dev/null; git -C "$W/upstream" commit -qm "super: bump A to u1"; git -C "$W/upstream" push -q origin main 2>/dev/null
+  # ignore-all: upstream's bump also sets A to ignore=all, which git 2.54 and
+  # later honour in `git add` (only -f adds it), so the rebase meets it.
+  if [ "${3:-}" = ignore-all ]; then git -C "$W/upstream" config -f .gitmodules submodule.A.ignore all; git -C "$W/upstream" add .gitmodules; fi
+  git -C "$W/upstream" add -f A >/dev/null; git -C "$W/upstream" commit -qm "super: bump A to u1"; git -C "$W/upstream" push -q origin main 2>/dev/null
   local n
   for n in $(seq 1 "$2"); do
     printf 's%s\n' "$n" > "$W/local/A/s$n.txt"; git -C "$W/local/A" add -A >/dev/null; GIT_AUTHOR_DATE="2026-02-0${n}T10:00:00+0000" git -C "$W/local/A" commit -qm "A: s$n"
@@ -1345,6 +1351,17 @@ ok "  on A's rebased line, which contains upstream's commit" "$(git -C "$W/local
 ok "  the branch records where A is and nothing is off its recorded commit" "$(git -C "$W/local" rev-parse HEAD:A):$(git -C "$W/local" submodule status | grep -c '^[+-]' || true)" "$(head_of "$W/local/A"):0"
 ok "  every check passes, as previewed" "$(printf '%s' "$OUT" | jqf detail):$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print(all(d['sync']['verified'].values()))")" "As previewed: 4 commits of yours on top of 1 incoming.:True"
 ok "  and A's outcome says rebased" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print([(s['path'],s['action']) for s in d['sync']['submodules']])")" "[('A', 'rebased')]"
+
+section "The same with A set to ignore=all upstream: each pointer commit still records its copy"
+# Git 2.54 and later skip such a submodule in a plain `git add`; the update
+# stages the pointers it decided on with -f, so they are recorded all the same.
+multi_world p3i 3 ignore-all
+W="$SB/p3i"
+probe sync_plan "$W/local" >/dev/null
+OUT=$(probe sync_run "$W/local")
+ok "(ignore=all) the update finishes without a pause" "$(printf '%s' "$OUT" | jqf ok):$(subjects "$W/local" origin/main..HEAD)" "True:seal s3|seal s2|unrelated|seal s1|"
+ok "  each pointer commit records the copy of what it pointed at" "$(for c in HEAD~3 HEAD~1 HEAD; do subject_of "$W/local/A" "$(git -C "$W/local" rev-parse "$c:A")"; done | tr '\n' '|')" "A: s1|A: s2|A: s3|"
+ok "  and the branch records where A is" "$(git -C "$W/local" rev-parse HEAD:A)" "$(head_of "$W/local/A")"
 
 section "Two pointer commits: the first one's commit is already upstream (a twin), so that pointer commit has nothing left"
 multi_world pt 2
@@ -1653,9 +1670,16 @@ ok "  and its large file is content" "$(wc -c < "$LS/r/model.bin" | tr -d ' ')" 
 LFS_BIN="$(command -v git-lfs)"; mkdir -p "$LS/wrap"
 cat > "$LS/wrap/git-lfs" <<WRAP
 #!/bin/sh
-if [ "\$1" = "filter-process" ]; then
-  case "\$(ps -o args= -p \$PPID 2>/dev/null)" in
+if [ "\$1" = "filter-process" ] || [ "\$1" = "smudge" ]; then
+  parent="\$(ps -o args= -p \$PPID 2>/dev/null)"
+  # git can start the filter through sh -c, and Ubuntu's dash stays in
+  # between: then the git that asked for it is one further up.
+  case "\$parent" in
+    "/bin/sh -c "*|"sh -c "*) parent="\$(ps -o args= -p "\$(ps -o ppid= -p \$PPID 2>/dev/null | tr -d ' ')" 2>/dev/null)" ;;
+  esac
+  case "\$parent" in
     *" rebase "*) echo "rebase progress=\${GIT_LFS_PROGRESS:-none}" >> "$LS/lfs-env.log" ;;
+    *) echo "other(\$(printf '%s' "\$parent" | cut -c1-90)) \$1 progress=\${GIT_LFS_PROGRESS:-none}" >> "$LS/lfs-other.log" ;;
   esac
 fi
 exec "$LFS_BIN" "\$@"
@@ -1665,12 +1689,13 @@ chmod +x "$LS/wrap/git-lfs"
 printf 'd\n' > "$LS/d/mine.txt"; git -C "$LS/d" add mine.txt >/dev/null; git -C "$LS/d" commit -qm "mine: d"
 head -c 6000 /dev/urandom > "$LS/d/other.bin"
 head -c 5500 /dev/urandom > "$LS/author/model.bin"; git -C "$LS/author" commit -qam "upstream: another model"; git -C "$LS/author" push -q origin main 2>/dev/null
-rm -f "$LS/lfs-env.log"
+rm -f "$LS/lfs-env.log" "$LS/lfs-other.log"
 probe sync_plan "$LS/d" >/dev/null; OUT=$(PATH="$LS/wrap:$PATH" probe sync_run "$LS/d")
 ok "(an uncommitted large file: git downloads inside the rebase, and the update still finishes)" "$(printf '%s' "$OUT" | jqf ok)" "True"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) echo "  SKIP the git-lfs inside the rebase writes its progress where the page reads it (Git Bash's ps cannot name the caller)" ;;
-  *) ok "  the git-lfs inside the rebase writes its progress where the page reads it" "$(sort -u "$LS/lfs-env.log" 2>/dev/null | tr '\\' '/' | tr '\n' '|')" "rebase progress=$LS/d/.git/gitswitch-lfs.progress|" ;;
+  # The other git-lfs runs follow, so a failure shows what git ran it from.
+  *) ok "  the git-lfs inside the rebase writes its progress where the page reads it" "$(sort -u "$LS/lfs-env.log" 2>/dev/null | tr '\\' '/' | tr '\n' '|') [others: $(sort -u "$LS/lfs-other.log" 2>/dev/null | tr '\n' '|')]" "rebase progress=$LS/d/.git/gitswitch-lfs.progress|" ;;
 esac
 ok "  and upstream's new large file arrived as content" "$(wc -c < "$LS/d/model.bin" | tr -d ' ')" "5500"
 
@@ -1691,5 +1716,114 @@ ok "  and says so" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load
 OUT=$(probe sync_run "$W/local")
 ok "the update finishes: A at upstream's pointer, nothing of mine left to replay" "$(printf '%s' "$OUT" | jqf ok):$(head_of "$W/local/A"):$(subjects "$W/local" origin/main..HEAD)" "True:$THREE:"
 ok "  nothing is off its recorded commit" "$(git -C "$W/local" submodule status | grep -c '^[+-]' || true)" "0"
+
+
+section "Abort moves the superproject back only when nothing is lost by it"
+# The update rebased the superproject, then paused inside C. Abort's way back
+# for the superproject is `reset --hard`, which asks nothing: a commit made
+# during the pause, another branch checked out, or a tree whose status git
+# refuses must each leave it where it is.
+mini sz B C
+W="$SB/sz"
+# config.json is in my pre-update commit and upstream stops tracking it, so
+# the way back writes it again: over whatever sits there untracked by then.
+printf '{"local": false}\n' > "$W/upstream/config.json"; git -C "$W/upstream" add config.json; git -C "$W/upstream" commit -qm "super: a config file"; git -C "$W/upstream" push -q origin main 2>/dev/null
+git -C "$W/local" pull -q --ff-only origin main 2>/dev/null
+printf 'C v1, rewritten\nline2\nline3\n' > "$W/upstream/C/C.txt"; git -C "$W/upstream/C" commit -q --amend -am "C: initial, rewritten"; git -C "$W/upstream/C" push -q -f origin main 2>/dev/null
+git -C "$W/upstream" rm -q config.json; git -C "$W/upstream" add C >/dev/null; git -C "$W/upstream" commit -qm "super: rewrite C, stop tracking config.json"; git -C "$W/upstream" push -q origin main 2>/dev/null
+printf 'mine\n' > "$W/local/mine.txt"; git -C "$W/local" add mine.txt; git -C "$W/local" commit -qm "super: mine"
+S0="$(head_of "$W/local")"
+probe sync_plan "$W/local" >/dev/null
+OUT=$(probe sync_run "$W/local")
+S1="$(head_of "$W/local")"
+ok "(control: the update pauses inside C, with the superproject rebased)" "$(printf '%s' "$OUT" | jqf headline):$([ "$S1" != "$S0" ] && echo rebased || echo not)" "Update paused inside C.:rebased"
+rm -rf "$W/paused"; cp -R "$W/local" "$W/paused"
+replay() { rm -rf "$W/local"; cp -R "$W/paused" "$W/local"; }
+OUT=$(probe sync_abort "$W/local")
+ok "(control: with nothing in the way, abort puts the superproject back)" "$(printf '%s' "$OUT" | jqf detail):$(head_of "$W/local")" "the superproject was put back at $(printf '%s' "$S0" | cut -c1-7)"
+ok "  at the commit it stood on" "$(head_of "$W/local")" "$S0"
+ok "  with the file upstream stopped tracking back too" "$(cat "$W/local/config.json" 2>&1)" '{"local": false}'
+
+replay
+printf 'during the pause\n' > "$W/local/extra.txt"; git -C "$W/local" add extra.txt; git -C "$W/local" commit -qm "super: during the pause"
+SX="$(head_of "$W/local")"
+OUT=$(probe sync_abort "$W/local")
+ok "a commit made during the pause: abort leaves the superproject, saying why" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as it is: $(printf '%s' "$SX" | cut -c1-7) holds commits made since the update"
+ok "  and where its pre-update tip is" "$(printf '%s' "$OUT" | jqf detail)" "its pre-update tip is branch gitswitch-before-update-"
+ok "  the commit is still on main" "$(head_of "$W/local"):$(git -C "$W/local" rev-parse main)" "$SX:$SX"
+ok "  and C is still put back" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print([(s['path'],s['action']) for s in d['sync']['submodules']])")" "('C', 'put-back')"
+
+replay
+git -C "$W/local" switch -q -c elsewhere
+OUT=$(probe sync_abort "$W/local")
+ok "another branch checked out during the pause: abort does not move it" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as it is: branch elsewhere is checked out now, not main, which the update rebased"
+ok "  elsewhere still points where it was made" "$(git -C "$W/local" rev-parse elsewhere):$(on_branch "$W/local")" "$S1:elsewhere"
+
+replay
+# A submodule whose download was interrupted: git refuses the whole status
+# with --ignore-submodules=none, and a refused status listed no changes.
+# What git says is passed on as it is: git 2.56 words it "gitfile does not
+# point to a valid repository", older git "not a git repository".
+printf 'readme, edited during the pause\n' > "$W/local/README.md"
+printf 'gitdir: ../.git/modules/nowhere\n' > "$W/local/B/.git"
+ok "(control: git refuses the status the clean check runs)" "$(git -C "$W/local" status --porcelain=v2 -z --untracked-files=all --ignore-submodules=none >/dev/null 2>&1; echo rc=$?)" "rc=128"
+OUT=$(probe sync_abort "$W/local")
+ok "a status git refuses is not a clean tree: abort leaves the superproject, saying why" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as rebased: GitSwitch could not check it for uncommitted changes (git said: fatal: "
+ok "  the uncommitted edit survives" "$(cat "$W/local/README.md")" "readme, edited during the pause"
+ok "  and the superproject is where the update left it" "$(head_of "$W/local")" "$S1"
+
+replay
+printf '{"local": true}\n' > "$W/local/config.json"
+ok "(control: config.json is untracked now, and the commit abort goes back to tracks it)" "$(git -C "$W/local" status --porcelain -- config.json):$(git -C "$W/local" cat-file -t "$S0:config.json")" "?? config.json:blob"
+OUT=$(probe sync_abort "$W/local")
+ok "an untracked file the way back would overwrite: abort leaves the superproject, saying why" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as rebased: going back would overwrite config.json, which git isn't tracking"
+ok "  the file is kept as it was" "$(cat "$W/local/config.json")" '{"local": true}'
+ok "  and the superproject is where the update left it" "$(head_of "$W/local")" "$S1"
+replay
+printf 'config.json\n' >> "$W/local/.git/info/exclude"
+printf '{"local": true}\n' > "$W/local/config.json"
+OUT=$(probe sync_abort "$W/local")
+ok "an ignored file there is kept the same way" "$(printf '%s' "$OUT" | jqf detail):$(cat "$W/local/config.json")" "going back would overwrite config.json, which git isn't tracking"
+ok "  its content untouched" "$(cat "$W/local/config.json")" '{"local": true}'
+
+section "A commit made in a terminal after finishing the rebase there is not taken for the update's"
+# The update stops on a conflict in the superproject. In a terminal the
+# person finishes the rebase, then commits X; Continue goes on and pauses
+# inside C. Where the update's rebase ended is the rebase's own finish, so
+# Abort must not reset X away (it is in neither the backup nor upstream).
+mini tq B C
+W="$SB/tq"
+printf 'readme (upstream)\n' > "$W/upstream/README.md"; git -C "$W/upstream" commit -qam "super: upstream readme"
+printf 'C v1, rewritten\nline2\nline3\n' > "$W/upstream/C/C.txt"; git -C "$W/upstream/C" commit -q --amend -am "C: initial, rewritten"; git -C "$W/upstream/C" push -q -f origin main 2>/dev/null
+git -C "$W/upstream" add C >/dev/null; git -C "$W/upstream" commit -qm "super: rewrite C"; git -C "$W/upstream" push -q origin main 2>/dev/null
+printf 'readme (mine)\n' > "$W/local/README.md"; git -C "$W/local" commit -qam "super: my readme"
+S0="$(head_of "$W/local")"
+probe sync_plan "$W/local" >/dev/null
+OUT=$(probe sync_run "$W/local")
+ok "(control: the update pauses on README.md in the superproject)" "$(printf '%s' "$OUT" | jqf headline)" "Update paused: conflicts to resolve."
+rm -rf "$W/paused"; cp -R "$W/local" "$W/paused"
+replay() { rm -rf "$W/local"; cp -R "$W/paused" "$W/local"; }
+finish_in_terminal() {
+  printf 'readme (both)\n' > "$W/local/README.md"; git -C "$W/local" add README.md
+  GIT_EDITOR=true git -C "$W/local" rebase --continue >/dev/null 2>&1      # in a terminal
+}
+finish_in_terminal
+ok "(the branch's newest reflog entry is that rebase's finish)" "$(git -C "$W/local" log -g -1 --format=%gs refs/heads/main)" "rebase (finish): refs/heads/main onto "
+OUT=$(probe sync_continue "$W/local")
+ok "(control: Continue carries on and pauses inside C)" "$(printf '%s' "$OUT" | jqf headline)" "Update paused inside C."
+OUT=$(probe sync_abort "$W/local")
+ok "(control: with nothing made since the finish, Abort puts the superproject back)" "$(printf '%s' "$OUT" | jqf detail):$(head_of "$W/local")" ":$S0"
+
+replay
+finish_in_terminal
+printf 'x\n' > "$W/local/x.txt"; git -C "$W/local" add x.txt; git -C "$W/local" commit -qm "super: X, after the finish"      # in a terminal
+SX="$(head_of "$W/local")"
+OUT=$(probe sync_continue "$W/local")
+ok "X committed after the terminal finish: Continue still pauses inside C" "$(printf '%s' "$OUT" | jqf headline)" "Update paused inside C."
+OUT=$(probe sync_abort "$W/local")
+ok "  Abort leaves the superproject, saying why" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as rebased: the update did not record where its rebase ended"
+ok "  and where its pre-update tip is" "$(printf '%s' "$OUT" | jqf detail)" "its pre-update tip is branch gitswitch-before-update-"
+ok "  X is still on main" "$(head_of "$W/local"):$(git -C "$W/local" rev-parse main)" "$SX:$SX"
+ok "  and C is put back" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print([(s['path'],s['action']) for s in d['sync']['submodules']])")" "('C', 'put-back')"
 
 verify_result

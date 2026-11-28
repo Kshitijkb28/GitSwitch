@@ -174,10 +174,10 @@ ok "  and its offset" "$(cfg "$P/gamma" gitswitch.portOffset)" "200"
 
 section "Two copies with one folder name are told apart by their parents"
 mkdir -p "$P/x" "$P/y"
-git clone -q "$SB/remote.git" "$P/x/argos" 2>/dev/null
-git clone -q "$SB/remote.git" "$P/y/argos" 2>/dev/null
-X=$(winfo "$P/x/argos")
-ok "the labels grow a parent" "$(copies "$X" | grep -c 'x/argos:\|y/argos:' || true)" "2"
+git clone -q "$SB/remote.git" "$P/x/atlas" 2>/dev/null
+git clone -q "$SB/remote.git" "$P/y/atlas" 2>/dev/null
+X=$(winfo "$P/x/atlas")
+ok "the labels grow a parent" "$(copies "$X" | grep -c 'x/atlas:\|y/atlas:' || true)" "2"
 ok "  while the others stay short" "$(copies "$X")" "zeta:0:False:clone"
 
 section "Nothing is written to a repository of another remote"

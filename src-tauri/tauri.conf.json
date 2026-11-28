@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "GitSwitch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.gitswitch.app",
   "build": {
     "beforeDevCommand": "cargo run --quiet --manifest-path src-tauri/Cargo.toml -p gitswitch-sidecars -- debug && npm run dev",
@@ -17,7 +17,8 @@
         "height": 650,
         "minWidth": 700,
         "minHeight": 500,
-        "center": true
+        "center": true,
+        "visible": false
       }
     ],
     "security": {
@@ -54,13 +55,14 @@
     },
     "windows": {
       "nsis": {
-        "installMode": "perMachine"
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZFMTg4N0QwRDhEMjkxN0UKUldSK2tkTFkwSWNZL2pab0ZSbjIxemg3VnRUTTd6K0U1VGFROVBsNGRkMnpjWHRaaGxPdkVybmIK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4OUY0RDBFMjk1QzY1OUMKUldTY1pWd3BEazJmR0ZRYU8zd2ZJR0JGVVZ0aVNXUzZISjRoMm92cnhmTVZ5QVlPOUdGU1pjN3MK",
       "endpoints": [
         "https://github.com/Kshitijkb28/GitSwitch/releases/latest/download/latest.json"
       ],

@@ -8,7 +8,7 @@ export const REPO = "/repos/gitswitch";
 
 export const REPOS = [
   { path: REPO, name: "gitswitch", profile_id: "p1", profile_name: "Kirmada", profile_email: "me@personal.test" },
-  { path: "/repos/argos", name: "argos", profile_id: "p2", profile_name: "Work", profile_email: "me@work.test" },
+  { path: "/repos/atlas", name: "atlas", profile_id: "p2", profile_name: "Work", profile_email: "me@work.test" },
 ];
 
 // Three commits: HEAD, the one the tests act on, and a merge below it.
@@ -53,7 +53,7 @@ export const AUTHORS = [
 /** A superproject's page: one real commit and one CI bump of a submodule pointer. */
 export const HISTORY_PAGE_BUMP = {
   commits: [
-    commit(C1, "ci: bump trinity submodule to d9b93c5", { parents: [C2], refs: ["HEAD -> main", "origin/main"], author_name: "github-actions[bot]", touches_submodules: ["trinity"], only_submodules: true }),
+    commit(C1, "ci: bump trident submodule to d9b93c5", { parents: [C2], refs: ["HEAD -> main", "origin/main"], author_name: "github-actions[bot]", touches_submodules: ["trident"], only_submodules: true }),
     commit(C2, "Teach the clone page about LFS", { parents: [C3] }),
   ],
   total: 2,

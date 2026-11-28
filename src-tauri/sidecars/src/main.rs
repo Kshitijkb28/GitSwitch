@@ -49,9 +49,18 @@ fn run() -> Result<(), String> {
     for pkg in SIDECARS {
         let out = bins.join(format!("{}-{}{}", pkg, triple, ext));
         if triple == "universal-apple-darwin" {
-            let a = build(&cargo, &src, pkg, "aarch64-apple-darwin", &host, &profile, ext)?;
-            let x = build(&cargo, &src, pkg, "x86_64-apple-darwin", &host, &profile, ext)?;
-            let st = Command::new("lipo").arg("-create").arg(&a).arg(&x).arg("-output").arg(&out).status().map_err(|e| format!("lipo: {}", e))?;
+            // The app is built once per architecture, and each build's
+            // tauri-build looks for the sidecar under its own triple; the
+            // bundle takes the joined one. So all three are placed.
+            let mut parts = Vec::new();
+            for arch in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
+                let built = build(&cargo, &src, pkg, arch, &host, &profile, ext)?;
+                let own = bins.join(format!("{}-{}{}", pkg, arch, ext));
+                std::fs::copy(&built, &own).map_err(|e| format!("copying {} to {}: {}", built.display(), own.display(), e))?;
+                parts.push(built);
+            }
+            let (a, x) = (&parts[0], &parts[1]);
+            let st = Command::new("lipo").arg("-create").arg(a).arg(x).arg("-output").arg(&out).status().map_err(|e| format!("lipo: {}", e))?;
             if !st.success() {
                 return Err(format!("lipo could not join {} and {}", a.display(), x.display()));
             }

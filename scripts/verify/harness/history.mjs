@@ -65,10 +65,14 @@ async function openHistoryPage(browser, server, opts = {}) {
     repos: opts.repos ?? null,
     /** changes_repo_status answers with the path it was asked about, as the backend does. */
     statusEchoesPath: opts.statusEchoesPath ?? false,
-    /** changes_submodules per repository: { "/repos/gitswitch": [...], "/repos/gitswitch/trinity": [...] }. */
+    /** What changes_repo_status answers once a test sets window.__STATUS_MODE__ = "later". */
+    statusLater: opts.statusLater ?? null,
+    /** changes_submodules per repository: { "/repos/gitswitch": [...], "/repos/gitswitch/trident": [...] }. */
     submodulesByPath: opts.submodulesByPath ?? null,
     /** What a clone made from the Clone page returns, for a hand-off test. */
     cloneResult: opts.cloneResult ?? null,
+    /** history_page rejects with this text (a refusal of the backend's), when set. */
+    historyPageError: opts.historyPageError ?? null,
     /** The Repositories page's listing: { repos, clones, pathExists }. */
     remote: opts.remote ?? null,
     peek: opts.peek ?? { branch: "main", upstream: "origin/main", remote: "origin", remote_tip: "440d0af1234567890abcdef1234567890abcdef12", known_tip: "e81d1c51234567890abcdef1234567890abcdef12", changed: true, branch_gone: false, new_commits: 3, counted_by: "github", message: "3 new commits on origin/main since your last fetch (440d0af). Nothing was downloaded — Fetch to see them." },
@@ -140,6 +144,7 @@ async function openHistoryPage(browser, server, opts = {}) {
             case "history_branches":
               return Promise.resolve(cfg.branches);
             case "history_page":
+              if (cfg.historyPageError) return Promise.reject(cfg.historyPageError);
               // A test changes what a given page holds by setting window.__PAGES__[offset].
               return Promise.resolve(window.__PAGES__?.[args.offset] ?? cfg.historyPage ?? fx.historyPage);
             case "history_authors":
@@ -159,6 +164,10 @@ async function openHistoryPage(browser, server, opts = {}) {
             case "history_fetch":
               return Promise.resolve({ message: "fetched", head_unchanged: true, worktree_unchanged: true, local_branches_unchanged: true, updated_remote_refs: 0 });
             case "changes_repo_status":
+              // A test turns the working tree's status slow, broken or changed from here on.
+              if (window.__STATUS_MODE__ === "hang") return new Promise(() => {});
+              if (window.__STATUS_MODE__ === "fail") return Promise.reject("git status timed out");
+              if (window.__STATUS_MODE__ === "later") return Promise.resolve(cfg.statusLater);
               return Promise.resolve(cfg.statusEchoesPath ? { ...cfg.status, path: args.repoPath } : cfg.status);
             case "history_head":
               return Promise.resolve({ branch: cfg.status.branch, detached: cfg.status.detached, unborn: cfg.status.unborn });
@@ -561,12 +570,17 @@ try {
 
   // -----------------------------------------------------------------
   section("Go back: drop everything after it asks first");
+  // The confirmation reads the tree when it opens; until that answer is in it
+  // shows the loading state, so a check made before it would see that instead.
+  const waitStatusRead = (page) =>
+    page.waitForFunction(() => !document.body.innerText.includes("Checking for uncommitted changes"), { timeout: 4000 });
   {
     const page = await open({ status: STATUS_DIRTY });
     await openPanel(page, C2);
     await openChooser(page);
     ok("Do it on the hard row", await clickInRow(page, "drop everything after it", { text: "Do it" }));
     await page.waitForFunction(() => document.body.innerText.includes("Move main back to"), { timeout: 4000 });
+    await waitStatusRead(page);
     let s = await text(page);
     ok(`it asks "Move main back to ${SHORT}?"`, s.includes(`Move main back to ${SHORT}?`));
     ok("  naming the 4 commits that would leave", s.includes("The 4 commits after it leave the branch."));
@@ -587,6 +601,13 @@ try {
 
     await clickInRow(page, "drop everything after it", { text: "Do it" });
     await page.waitForFunction(() => document.body.innerText.includes("Move main back to"), { timeout: 4000 });
+    await waitStatusRead(page);
+    await sleep(50);
+    // The tree is read again for every confirmation, and a cancelled one's choice is not kept.
+    const again = await page.$('input[aria-label="Stash uncommitted changes first"]');
+    ok("opened again, the stash checkbox is ticked again", again !== null && (await again.evaluate((el) => el.checked)));
+    await again?.click();
+    await sleep(50);
     await (await button(page, "Move main back")).click();
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_reset"), { timeout: 4000 });
     const r = await lastCall(page, "changes_reset");
@@ -597,13 +618,71 @@ try {
   {
     const page = await open({ status: STATUS_CLEAN });
     await openPanel(page, C2);
+    const readsBefore = (await calls(page, "changes_repo_status")).length;
     await openChooser(page);
+    await sleep(100);
+    ok("Go back alone reads no status: only the confirmation needs it", (await calls(page, "changes_repo_status")).length === readsBefore);
     await clickInRow(page, "drop everything after it", { text: "Do it" });
     await page.waitForFunction(() => document.body.innerText.includes("Move main back to"), { timeout: 4000 });
+    await waitStatusRead(page);
+    ok("  the confirmation reads it once", (await calls(page, "changes_repo_status")).length === readsBefore + 1);
     ok("a clean tree has no stash checkbox", (await page.$('input[aria-label="Stash uncommitted changes first"]')) === null);
     await (await button(page, "Move main back")).click();
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_reset"), { timeout: 4000 });
     ok("  and resets without a stash", (await lastCall(page, "changes_reset"))?.args.stashFirst === false);
+    await page.close();
+  }
+
+  // -----------------------------------------------------------------
+  section("Go back: a working tree not read yet, or not readable, may hold changes");
+  const STASH_BOX = 'input[aria-label="Stash uncommitted changes first"]';
+  const openHardConfirmWith = async (page, mode) => {
+    await openPanel(page, C2);
+    await openChooser(page);
+    await page.evaluate((m) => { window.__STATUS_MODE__ = m; }, mode);
+    await clickInRow(page, "drop everything after it", { text: "Do it" });
+    await page.waitForFunction(() => document.body.innerText.includes("Move main back to"), { timeout: 4000 });
+    await sleep(100);
+  };
+  {
+    const page = await open({ status: STATUS_DIRTY });
+    await openHardConfirmWith(page, "hang");
+    const s = await text(page);
+    ok("while the status is on its way, the dialog says it is checking", s.includes("Checking for uncommitted changes"));
+    const cb = await page.$(STASH_BOX);
+    ok("  the stash checkbox is there, ticked", cb !== null && (await cb.evaluate((el) => el.checked)));
+    ok("  and Move main back waits for the answer", await (await button(page, "Move main back")).evaluate((b) => b.disabled));
+    await page.close();
+  }
+  {
+    // Clean until the confirmation opens; the read it makes fails.
+    const page = await open({ status: STATUS_CLEAN });
+    await openHardConfirmWith(page, "fail");
+    await page.waitForFunction(() => document.body.innerText.includes("could not read the working tree"), { timeout: 4000 }).catch(() => null);
+    let s = await text(page);
+    ok("a status that could not be read is said so", s.includes("GitSwitch could not read the working tree, so it may hold uncommitted changes."));
+    const cb = await page.$(STASH_BOX);
+    ok("  the stash checkbox is there, ticked", cb !== null && (await cb.evaluate((el) => el.checked)));
+    ok("  and Move main back can still be chosen", !(await (await button(page, "Move main back")).evaluate((b) => b.disabled)));
+    await cb?.click();
+    await sleep(50);
+    s = await text(page);
+    ok("  unticking it warns that any changes are thrown away", s.includes("Without stashing, any uncommitted changes are thrown away. That cannot be undone."));
+    await (await page.$(STASH_BOX))?.click();
+    await sleep(50);
+    await (await button(page, "Move main back")).click();
+    await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_reset"), { timeout: 4000 });
+    ok("  ticked again, the reset is sent with the stash", (await lastCall(page, "changes_reset"))?.args.stashFirst === true);
+    await page.close();
+  }
+  {
+    // Clean when the page loaded; edited before the confirmation.
+    const page = await open({ status: STATUS_CLEAN, statusLater: STATUS_DIRTY });
+    await openHardConfirmWith(page, "later");
+    await waitStatusRead(page);
+    const cb = await page.$(STASH_BOX);
+    ok("edits made after Go back are seen: the confirmation re-reads the tree and offers the stash", cb !== null && (await cb.evaluate((el) => el.checked)));
+    ok("  from a status it read, not one still on its way", !(await (await button(page, "Move main back")).evaluate((b) => b.disabled)));
     await page.close();
   }
 
@@ -899,7 +978,7 @@ try {
     ];
     const page = await openHistoryPage(browser, server, { submodules: SUBS, historyPage: HISTORY_PAGE_BUMP });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules:"), { timeout: 5000 });
-    ok("a commit that only bumps a submodule pointer says so on its row", (await text(page)).includes("submodule bump: trinity"));
+    ok("a commit that only bumps a submodule pointer says so on its row", (await text(page)).includes("submodule bump: trident"));
     const hideBox = await page.$('input[aria-label="Hide pointer-only commits"]');
     ok("  and the list offers to hide such commits", hideBox !== null);
     await hideBox.evaluate((el) => el.click());
@@ -940,13 +1019,13 @@ try {
   }
 
   {
-    // A submodule inside a submodule: from trinity's scope, inner's History
+    // A submodule inside a submodule: from trident's scope, inner's History
     // opens inner itself as the page's repository — at any depth.
-    const trinity = sub({ path: "trinity", name: "trinity", own_ahead: 0, own_behind: 0, summary: "clean" });
+    const trident = sub({ path: "trident", name: "trident", own_ahead: 0, own_behind: 0, summary: "clean" });
     const inner = sub({ path: "inner", name: "inner", own_ahead: 0, own_behind: 0, summary: "clean" });
-    const page = await openHistoryPage(browser, server, { statusEchoesPath: true, submodules: [trinity], submodulesByPath: { "/repos/gitswitch": [trinity], "/repos/gitswitch/trinity": [inner] } });
+    const page = await openHistoryPage(browser, server, { statusEchoesPath: true, submodules: [trident], submodulesByPath: { "/repos/gitswitch": [trident], "/repos/gitswitch/trident": [inner] } });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules:"), { timeout: 5000 });
-    await (await button(page, "trinity"))?.click();
+    await (await button(page, "trident"))?.click();
     await page.waitForFunction(() => document.body.innerText.includes("Browsing inside"), { timeout: 5000 }).catch(() => null);
     await page.evaluate(() => [...document.querySelectorAll('a[role="tab"]')].find((a) => a.innerText.trim().startsWith("Submodules"))?.click());
     await page.waitForFunction(() => [...document.querySelectorAll("tr")].some((r) => r.innerText.includes("inner")), { timeout: 5000 }).catch(() => null);
@@ -963,7 +1042,7 @@ try {
       reads: [...new Set(window.__CALLS__.slice(from).filter((c) => c.cmd === "history_page").map((c) => c.args.repoPath))],
     }), mark);
     ok("from a submodule's scope, a nested submodule's History opens that nested repository itself",
-      st.path === "/repos/gitswitch/trinity/inner" && !st.sub && st.reads.includes("/repos/gitswitch/trinity/inner"), JSON.stringify(st));
+      st.path === "/repos/gitswitch/trident/inner" && !st.sub && st.reads.includes("/repos/gitswitch/trident/inner"), JSON.stringify(st));
     await page.close();
   }
 
@@ -1069,31 +1148,31 @@ try {
     await page.evaluate(() => {
       const i = document.querySelector('input[aria-label="Search repositories"]');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      setter.call(i, "argos");
+      setter.call(i, "atlas");
       i.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await sleep(200);
     const rows = await page.evaluate(() => ({
-      argos: [...document.querySelectorAll("button")].some((b) => b.innerText.includes("argos")),
+      atlas: [...document.querySelectorAll("button")].some((b) => b.innerText.includes("atlas")),
       gitswitch: [...document.querySelectorAll('[role], button')].filter((b) => b.innerText.trim().startsWith("gitswitch")).length,
     }));
-    ok("  and it narrows to the match", rows.argos);
+    ok("  and it narrows to the match", rows.atlas);
     await page.close();
   }
 
   section("A hand-off opens the repository it hands over");
   {
     // An earlier visit: gitswitch selected, the Kirmada filter on, a gitswitch
-    // branch remembered. Repositories → Open on argos (Work's) must show argos,
+    // branch remembered. Repositories → Open on atlas (Work's) must show atlas,
     // under All accounts and on all branches — not stay where it was.
     const remote = {
-      repos: [{ full_name: "octo/argos", owner: "octo", name: "argos", owner_is_org: false, description: null, private: true, archived: false, fork: false, default_branch: "main", clone_url: "git@github.com:octo/argos.git", pushed_at: "2026-10-01T00:00:00Z", permission: "write", local_path: "/repos/argos", suggested_profile_id: null }],
-      clones: { "octo/argos": "/repos/argos" },
+      repos: [{ full_name: "octo/atlas", owner: "octo", name: "atlas", owner_is_org: false, description: null, private: true, archived: false, fork: false, default_branch: "main", clone_url: "git@github.com:octo/atlas.git", pushed_at: "2026-10-01T00:00:00Z", permission: "write", local_path: "/repos/atlas", suggested_profile_id: null }],
+      clones: { "octo/atlas": "/repos/atlas" },
     };
     const page = await open({ account: "p1", persist: { "history.rev": "feature/lfs" }, remote });
     await page.evaluate(() => [...document.querySelectorAll("nav a")].find((a) => a.innerText.trim().startsWith("Repositories"))?.click());
     const listed = await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Open"), { timeout: 6000 }).then(() => true).catch(() => false);
-    ok("(the Repositories page lists argos as already here, with Open)", listed);
+    ok("(the Repositories page lists atlas as already here, with Open)", listed);
     const mark = await page.evaluate(() => window.__CALLS__.length);
     await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Open")?.click());
     await page.waitForFunction(() => location.pathname === "/repo/history", { timeout: 5000 }).catch(() => null);
@@ -1105,9 +1184,20 @@ try {
       where: location.pathname,
     }), mark);
     ok("Repositories → Open lands on that repository's History, even with another account's filter left on",
-      state.where === "/repo/history" && state.path === "/repos/argos" && state.account === "", JSON.stringify(state));
+      state.where === "/repo/history" && state.path === "/repos/atlas" && state.account === "", JSON.stringify(state));
     ok("  and reads it on all branches, not on a branch remembered from another repository",
-      state.pages.length > 0 && state.pages.every((p) => p === "/repos/argos --all"), JSON.stringify(state.pages));
+      state.pages.length > 0 && state.pages.every((p) => p === "/repos/atlas --all"), JSON.stringify(state.pages));
+    await page.close();
+  }
+
+  section("A page the backend refused to read says why, never an empty history");
+  {
+    const refusal = "GitSwitch did not run git rev-list: this repository is a partial clone whose own settings name core.sshCommand, which git would run to fetch a missing object on its own, and a command the app makes on its own never runs a program a repository names. Run it from a terminal, or move the setting into your profile.";
+    const page = await open({ historyPageError: refusal });
+    await page.waitForFunction(() => document.body.innerText.includes("core.sshCommand"), { timeout: 4000 }).catch(() => {});
+    const s = await text(page);
+    ok("the refusal is on the page, naming the setting", s.includes("partial clone whose own settings name core.sshCommand"), s.slice(0, 400));
+    ok("  and the page does not claim there are no commits", !s.includes("No commits"), s.slice(0, 400));
     await page.close();
   }
 

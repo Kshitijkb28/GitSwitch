@@ -13,7 +13,7 @@ if (!DIST_OK) {
 
 const status = {
   ...SCENARIOS.dirty,
-  name: "argos",
+  name: "atlas",
   entries: [
     { ...SCENARIOS.dirty.entries[2], path: "packages/worker/src/infrastructure/persistence/repositories/very-long-name.ts" },
     { ...SCENARIOS.dirty.entries[2], path: ".seed/gate-receipts/local-e297545bea5310a95a353cc6867072e3cfab5cca.json", kind: "untracked", unstaged: "?" },
@@ -71,15 +71,15 @@ try {
         { id: "p3", name: "Long", git_name: "Long Address", git_email: window.__LONG_EMAIL__, ssh_key_path: null, is_default: false, allow_push: true, signing_enabled: false, directories: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
       ];
       const audit = [{
-        path: "/repos/argos", repo_name: "argos", profile_name: "Long", expected_name: "Long Address", expected_email: window.__LONG_EMAIL__,
+        path: "/repos/atlas", repo_name: "atlas", profile_name: "Long", expected_name: "Long Address", expected_email: window.__LONG_EMAIL__,
         mismatched: [{ hash: "a".repeat(40), short: "aaaaaaa", author_name: "Someone", author_email: window.__LONG_EMAIL__, date: "2026-01-01T00:00:00Z", subject: "a commit", pushed: false, branches: ["main"], on_head: true }],
         unpushed_count: 1, pushed_count: 0, has_upstream: true, dirty: false, guard: "none", other_branch_count: 0, fix_blocker: null,
       }];
       // Auto Assign's scan, only once a test turns it on (window.__AUTO__): the
       // page loop's Refresh-parity readings stay what they were.
       const auto = {
-        scan_repos: [{ path: "/repos/argos-platform-infrastructure", remote_url: "git@github.com:acme/argos.git", owner: "acme", name: "argos" }],
-        scan_repos_tracked: { root: "/repos", folders: 12, cancelled: false, repos: [{ path: "/repos/argos-platform-infrastructure", remote_url: "git@github.com:acme/argos.git", owner: "acme", name: "argos" }] },
+        scan_repos: [{ path: "/repos/atlas-platform-infrastructure", remote_url: "git@github.com:acme/atlas.git", owner: "acme", name: "atlas" }],
+        scan_repos_tracked: { root: "/repos", folders: 12, cancelled: false, repos: [{ path: "/repos/atlas-platform-infrastructure", remote_url: "git@github.com:acme/atlas.git", owner: "acme", name: "atlas" }] },
         resolve_key_account: "me", gh_list_accounts: ["me"], gh_get_token: "tok",
         verify_github_token: { id: 1, login: "me", name: null, email: null, avatar_url: "" },
         check_repo_access: { admin: false, push: true, pull: true },

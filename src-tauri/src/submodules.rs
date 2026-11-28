@@ -7,7 +7,7 @@
 //! whether git can even fetch it.
 //!
 //! **`git submodule status` is not used, and must not be.** On a real repo
-//! (`argos`: 32 gitlinks, 5 of them mapped) it aborts on the first gitlink
+//! (`atlas`: 32 gitlinks, 5 of them mapped) it aborts on the first gitlink
 //! missing from `.gitmodules`:
 //!
 //! ```text
@@ -686,12 +686,12 @@ mod tests {
     #[test]
     fn gitlinks_are_picked_out_of_ls_files() {
         let out = b"100644 aaa0000 0\tREADME.md\0\
-                    160000 dceaf0bd6574d6ea9a551a5374a0188d229b23e0 0\ttrinity\0\
+                    160000 dceaf0bd6574d6ea9a551a5374a0188d229b23e0 0\ttrident\0\
                     100644 bbb0000 0\tsrc/main.rs\0\
                     160000 9ce37bdd5c866dd944eb9ce50bb9a235a88fe17b 0\tstaging\0";
         let links = parse_gitlinks(out);
         assert_eq!(links.len(), 2);
-        assert_eq!(links[0].1, "trinity");
+        assert_eq!(links[0].1, "trident");
         assert_eq!(links[0].0, "dceaf0bd6574d6ea9a551a5374a0188d229b23e0");
         assert_eq!(links[1].1, "staging");
         assert!(any_gitlink(out));
@@ -733,18 +733,18 @@ mod tests {
     #[test]
     fn gitmodules_is_keyed_by_path_not_name() {
         let out = cfg_z(&[
-            ("submodule.trinity.path", "trinity"),
-            ("submodule.trinity.url", "org-1234567@github.com:AcmeOrg/trinity.git"),
-            ("submodule.trinity.branch", "main"),
+            ("submodule.trident.path", "trident"),
+            ("submodule.trident.url", "org-1234567@github.com:AcmeOrg/trident.git"),
+            ("submodule.trident.branch", "main"),
             ("submodule.staging.path", "staging"),
             ("submodule.staging.url", "org-1234567@github.com:AcmeOrg/staging.git"),
         ]);
         let cfg = parse_gitmodules(&out);
         assert_eq!(cfg.len(), 2);
-        let t = &cfg["trinity"];
-        assert_eq!(t.name, "trinity");
+        let t = &cfg["trident"];
+        assert_eq!(t.name, "trident");
         assert_eq!(t.branch.as_deref(), Some("main"));
-        assert!(t.url.as_deref().unwrap().contains("AcmeOrg/trinity"));
+        assert!(t.url.as_deref().unwrap().contains("AcmeOrg/trident"));
         // No branch declared is normal.
         assert!(cfg["staging"].branch.is_none());
     }
@@ -813,7 +813,7 @@ mod tests {
 
     #[test]
     fn a_moved_submodule_states_the_direction_and_size() {
-        // The real argos case: trinity, ten commits ahead of the recorded one.
+        // A real case: a submodule ten commits ahead of the recorded one.
         let msg = s("moved", true, 10, 0, false, 0, 0);
         assert!(msg.contains("moved 10 commits ahead"), "{}", msg);
         assert!(msg.contains("on main"), "{}", msg);
@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn a_dirty_submodule_counts_what_is_inside() {
-        // The real argos case: staging, 8060 untracked files.
+        // A real case: a submodule holding 8060 untracked files.
         let msg = s("dirty", true, 0, 0, false, 0, 8060);
         assert!(msg.contains("8060 untracked files inside"), "{}", msg);
         let both = s("moved-and-dirty", true, 2, 0, false, 3, 4);
@@ -835,7 +835,7 @@ mod tests {
 
     #[test]
     fn a_capped_untracked_count_is_reported_as_a_floor() {
-        // argos's `staging` really holds 8060 untracked files; the status parser
+        // A real submodule held 8060 untracked files; the status parser
         // stops at 2000, so saying "2000" flat would be a lie.
         let msg = summarise(
             "dirty", true, 0, 0, false, 0, 2000, true, Some("main"), None, 0, 0,

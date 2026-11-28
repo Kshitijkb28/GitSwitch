@@ -448,6 +448,29 @@ fn blank_entry(path: String) -> ChangeEntry {
     }
 }
 
+/// `git version 2.34.1` (or `2.45.2.windows.1`, `2.39.5 (Apple Git-154)`)
+/// at least `major.minor`? None when the line names no version.
+pub(crate) fn git_version_at_least(version_line: &str, major: u32, minor: u32) -> Option<bool> {
+    let v = version_line.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
+    let mut parts = v.split('.');
+    let ma: u32 = parts.next()?.parse().ok()?;
+    let mi: u32 = parts.next()?.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()?;
+    Some((ma, mi) >= (major, minor))
+}
+
+/// `git status --porcelain=v2 --show-stash` names the stash count only from
+/// git 2.35 on. Before that (Ubuntu 22.04 ships 2.34) the line is never there,
+/// every repository would read as having no stash, and a stash just made would
+/// look like it had failed. Asked once: the git on PATH doesn't change while
+/// the app runs. A version that can't be read is trusted to name them.
+fn status_names_stashes() -> bool {
+    static NAMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NAMES.get_or_init(|| {
+        let line = crate::git_exec::GitCmd::without_repo().arg("--version").run_blocking().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+        git_version_at_least(&line, 2, 35).unwrap_or(true)
+    })
+}
+
 /// Parse `git status --porcelain=v2 -z --branch --show-stash`.
 ///
 /// The one trap in this format: with `-z`, a rename record's original path is a
@@ -980,6 +1003,17 @@ fn seconds_since(path: &Path) -> Option<u64> {
     modified.elapsed().ok().map(|d| d.as_secs())
 }
 
+/// Whether git refused a status because of a submodule whose download was
+/// interrupted: the status inside it failed, or its `.git` file names no
+/// repository. Git 2.56 words the second "gitfile does not point to a valid
+/// repository"; before, it said "not a git repository". A submodule folder
+/// with a `.git` folder git does not recognise ("not recognized as a git
+/// repository") is not one of these: its status gets git's own answer, as in
+/// a terminal (hostile.sh).
+fn submodule_refused_status(stderr: &str) -> bool {
+    ["failed in submodule", "not a git repository", "gitfile does not point to a valid repository"].iter().any(|m| stderr.contains(m))
+}
+
 /// Everything the Changes page needs about one repository, in one call.
 pub async fn repo_status(repo_path: &str) -> Result<RepoStatus, AppError> {
     repo_status_with(repo_path, true).await
@@ -1026,7 +1060,7 @@ async fn repo_status_with(repo_path: &str, measure_push: bool) -> Result<RepoSta
     // tree behind it) makes git refuse the whole status. The repository's own
     // status is still readable without looking inside the submodules — each
     // of those is measured on its own by the submodule list anyway.
-    if !status_out.ok() && (status_out.stderr.contains("failed in submodule") || status_out.stderr.contains("not a git repository")) {
+    if !status_out.ok() && submodule_refused_status(&status_out.stderr) {
         status_out = GitCmd::at(&repo).top_flag("--no-optional-locks").args(status_args("--ignore-submodules=all")).timeout(READ_TIMEOUT).run().await?;
     }
     if !status_out.ok() {
@@ -1041,6 +1075,15 @@ async fn repo_status_with(repo_path: &str, measure_push: bool) -> Result<RepoSta
         )));
     }
     let mut parsed = parse_porcelain_v2(&status_out.stdout);
+    // Before git 2.35 the porcelain never names the stashes: counted here.
+    if !status_names_stashes() {
+        parsed.stash_count = GitCmd::at(&repo)
+            .args(["stash", "list", "--format=%gd"])
+            .ok_text()
+            .await
+            .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count())
+            .unwrap_or(0);
+    }
 
     // Line counts come from diff, which status does not provide.
     let unstaged_stats = GitCmd::at(&repo)
@@ -1339,7 +1382,12 @@ pub async fn file_diff(repo_path: &str, path: &str, staged: bool, untracked: boo
         if staged {
             cmd = cmd.arg("--cached");
         }
-        cmd.args(["--", path]).run().await?
+        // The path is the repository's text (a file or submodule may be
+        // named `--cached` or `*`): `:(literal)`, as the History and stash
+        // diffs pass theirs, so it matches only itself. An inherited
+        // `GIT_LITERAL_PATHSPECS=1` would take the magic as part of the name.
+        let literal = format!(":(literal){}", path);
+        cmd.env("GIT_LITERAL_PATHSPECS", "0").args(["--", &literal]).run().await?
     };
 
     if !out.ok() && out.stdout.is_empty() && !out.stderr.is_empty() {
@@ -1470,6 +1518,22 @@ pub async fn commit_file_diff(repo_path: &str, sha: &str, path: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same interrupted download, as git 2.52 and git 2.56 refuse its
+    /// status; a `.git` folder git does not recognise keeps git's own answer.
+    #[test]
+    fn a_submodule_leading_nowhere_is_recognised_in_every_wording() {
+        for said in [
+            "fatal: not a git repository: sub/../.git/modules/victim",
+            "fatal: gitfile does not point to a valid repository: sub/.git",
+            "fatal: 'git status --porcelain=2' failed in submodule sub",
+        ] {
+            assert!(submodule_refused_status(said), "{}", said);
+        }
+        assert!(!submodule_refused_status("fatal: 'sub/.git' not recognized as a git repository"));
+        assert!(!submodule_refused_status("fatal: unable to read tree 0123456789abcdef"));
+        assert!(!submodule_refused_status(""));
+    }
 
     fn z(parts: &[&str]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -1616,6 +1680,13 @@ mod tests {
     #[test]
     fn stash_header_is_read_and_defaults_to_zero() {
         assert_eq!(parse_porcelain_v2(&z(&["# stash 4"])).stash_count, 4);
+        // Which git names the stashes in its porcelain (2.35 on).
+        assert_eq!(git_version_at_least("git version 2.34.1", 2, 35), Some(false));
+        assert_eq!(git_version_at_least("git version 2.35.0", 2, 35), Some(true));
+        assert_eq!(git_version_at_least("git version 2.45.2.windows.1", 2, 35), Some(true));
+        assert_eq!(git_version_at_least("git version 2.39.5 (Apple Git-154)", 2, 40), Some(false));
+        assert_eq!(git_version_at_least("git version 3.0.0", 2, 35), Some(true));
+        assert_eq!(git_version_at_least("not git at all", 2, 35), None);
         assert_eq!(parse_porcelain_v2(&z(&["# branch.head main"])).stash_count, 0);
     }
 

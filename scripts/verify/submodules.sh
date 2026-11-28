@@ -32,7 +32,7 @@ git submodule add -q "$SB/mapped.git" mapped 2>/dev/null
 git submodule add -q "$SB/orphan.git" orphan 2>/dev/null
 git submodule add -q "$SB/moved.git" moved 2>/dev/null
 git add -A >/dev/null; git commit -qm "add three submodules"
-# Strip 'orphan' from .gitmodules but keep its gitlink — exactly argos's shape.
+# Strip 'orphan' from .gitmodules but keep its gitlink — a shape seen in a real repository.
 git config -f .gitmodules --remove-section submodule.orphan
 git add .gitmodules >/dev/null; git commit -qm "drop orphan mapping"
 
@@ -165,7 +165,7 @@ while True:
     c, _ = s.accept(); time.sleep(3600)
 PYSRV
 STUCK_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/stuck-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/stuck-port" ] && break; sleep 0.5; done
 PORT="$(cat "$SB/stuck-port")"
 git config --global protocol.git.allow always          # the sandbox's own config: git:// is refused for submodules otherwise
 git init -q "$SB/super-stuck"; printf 'r\n' > "$SB/super-stuck/README.md"; git -C "$SB/super-stuck" add -A >/dev/null; git -C "$SB/super-stuck" commit -qm init
@@ -465,12 +465,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
         self.wfile.write(body)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 API_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/api-port" ] && break; sleep 0.5; done
 API="http://127.0.0.1:$(cat "$SB/api-port")"
 for r in widget shal; do
   git init -q --bare "$SB/$r.git"; git clone -q "file://$SB/$r.git" "$SB/author-$r" 2>/dev/null

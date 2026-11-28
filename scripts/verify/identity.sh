@@ -507,12 +507,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
         self.wfile.write(body)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 EMAILS_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/emails-api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/emails-api-port" ] && break; sleep 0.5; done
 EAPI="http://127.0.0.1:$(cat "$SB/emails-api-port")"
 OUT=$(GITSWITCH_GITHUB_API="$EAPI" pinvoke verify_github_token '{"token":"t-scoped"}')
 ok "the primary verified address comes back" "$(printf '%s' "$OUT" | jqf value.primary_email)" "me@home.test"
@@ -531,11 +532,12 @@ ok "  listed as kept, with no token in the list" "$(pinvoke github_signins '{}' 
 ok "  and offered on the Repositories page as an account" "$(pinvoke repo_accounts '{}' | "$PY" -c 'import sys,json;print([a["key"] for a in json.load(sys.stdin)["value"] if a["key"].startswith("signin:")])')" "['signin:octo-home']"
 if command -v ssh-keygen >/dev/null 2>&1; then
   ssh-keygen -q -t ed25519 -N '' -C kept -f "$SB/kept_key" </dev/null
+  # GitHub marks a key an app uploads as that app's, and organizations that
+  # restrict third-party apps hide their private repositories from it: the
+  # kept sign-in never uploads keys, so nothing reaches GitHub.
+  : > "$SB/emails-api.log"
   OUT=$(GITSWITCH_GITHUB_API="$EAPI" pinvoke gh_register_ssh_key "{\"account\":\"signin:octo-home\",\"keyPath\":\"$SB/kept_key\"}")
-  ok "a key is registered with the kept sign-in's own token, no gh involved" "$(printf '%s' "$OUT" | jqf value):$(grep -c 'POST /user/keys t-scoped' "$SB/emails-api.log")" "Registered on octo-home:1"
-  GITSWITCH_GITHUB_API="$EAPI" pinvoke github_signin_keep '{"token":"t-plain"}' >/dev/null
-  OUT=$(GITSWITCH_GITHUB_API="$EAPI" pinvoke gh_register_ssh_key "{\"account\":\"signin:octo-home\",\"keyPath\":\"$SB/kept_key\"}")
-  ok "  a kept sign-in GitHub no longer accepts says to sign in again on the GitHub page, not with gh" "$(printf '%s' "$OUT" | jqf error)" "sign in again on the GitHub page"
+  ok "a kept GitSwitch sign-in does not upload a key, and says to add it on GitHub by hand" "$(printf '%s' "$OUT" | jqf error | grep -c 'Add to GitHub'):$(grep -c 'POST /user/keys' "$SB/emails-api.log")" "1:0"
 fi
 pinvoke github_signin_forget '{"login":"Octo-Home"}' >/dev/null
 ok "Forget removes the token and the login, whatever the letter case" "$([ -e "$GITSWITCH_TOKEN_DIR/github_octo-home" ] && echo kept || echo gone):$(pinvoke github_signins '{}' | jqf value)" "gone:[]"
@@ -752,12 +754,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers()
         self.wfile.write(data)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 ACC_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/acc-api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/acc-api-port" ] && break; sleep 0.5; done
 ACC_API="http://127.0.0.1:$(cat "$SB/acc-api-port")"
 accx() { ( unset SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN; PATH="$AB:$PATH" GITSWITCH_SSH_CONFIG="$SB/acc-sshcfg" GITSWITCH_GITHUB_API="$ACC_API" pinvoke "$@" ); }
 D=$(accx doctor_check_repo_access '{}')

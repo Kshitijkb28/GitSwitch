@@ -2,7 +2,7 @@
 
 export const REPOS = [
   { path: "/repos/gitswitch", name: "gitswitch", profile_id: "p1", profile_name: "Kirmada", profile_email: "me@personal.test" },
-  { path: "/repos/argos", name: "argos", profile_id: "p2", profile_name: "Work", profile_email: "me@work.test" },
+  { path: "/repos/atlas", name: "atlas", profile_id: "p2", profile_name: "Work", profile_email: "me@work.test" },
 ];
 
 function entry(over = {}) {
@@ -400,6 +400,18 @@ export const SCENARIOS = {
     untracked_count: 1,
   }),
 
+  // `git mv src/old.ts src/new.ts`, then an edit to src/new.ts: one entry under
+  // the new name, staged as a rename and listed as not staged too (where the
+  // Discard button is).
+  renamed: status({
+    entries: [
+      entry({ path: "src/new.ts", orig_path: "src/old.ts", staged: "R", unstaged: "M", rename_score: 100, staged_added: 0, staged_removed: 0 }),
+      entry({ path: "src/mod.ts" }),
+    ],
+    staged_count: 1,
+    unstaged_count: 2,
+  }),
+
   diverged: status({ ahead: 2, behind: 3 }),
   behindOnly: status({ behind: 4 }),
 
@@ -502,7 +514,7 @@ export const SCENARIOS = {
       profile_email: "me@work.test",
       matches_profile: false,
       email_scope: "local",
-      email_origin: "/repos/argos/.git/config",
+      email_origin: "/repos/atlas/.git/config",
       profile_name: "Work",
     }),
   }),
@@ -532,6 +544,8 @@ export const SCENARIOS = {
   }),
 
   unpublished: status({ upstream: null, ahead: 2, last_fetch_secs: null }),
+  // A repository made here: no remote at all, so Publish asks for an address.
+  noRemote: status({ upstream: null, ahead: 0, last_fetch_secs: null, push: push({ remotes: [] }) }),
 
   truncated: status({
     entries: [entry({ path: "junk.txt", kind: "untracked", staged: ".", unstaged: "?" })],
@@ -669,7 +683,7 @@ export const DIFF_BINARY = {
   empty_reason: "Binary file — no text diff to show.",
 };
 
-/** Submodules shaped like the real `argos`: 32 gitlinks, 5 of them mapped. */
+/** Submodules shaped like a large real repository's: 32 gitlinks, 5 of them mapped. */
 export function sub(over = {}) {
   return {
     path: "vendor/lib",
@@ -709,8 +723,8 @@ export function sub(over = {}) {
 export const SUBMODULES = [
   sub({ path: "delivery", name: "delivery" }),
   sub({
-    path: "trinity",
-    name: "trinity",
+    path: "trident",
+    name: "trident",
     actual: "d9b93c59276bdd504f19838a15cf971aadc18912",
     actual_short: "d9b93c5",
     ahead: 10,
@@ -761,7 +775,7 @@ export const SUB_INNER = status({
   untracked_count: 1,
 });
 
-/** LFS states, shaped like the real `argos`: 5 tracked, all still pointers. */
+/** LFS states, shaped like a real repository's: 5 tracked, all still pointers. */
 export const LFS_POINTERS = {
   installed: true,
   version: "git-lfs/3.8.0",
@@ -1045,19 +1059,19 @@ export function workspaceInfo(over = {}) {
   };
 }
 export const WORKSPACE_ONE = workspaceInfo();
-const COPY_THIS = { path: "/repos/gitswitch", label: "Argos_06-10-26_V1", id: "a1b2c3d4", offset: 0, kind: "clone", is_this: true, profile_name: "Kirmada", branch: "main", detached: false, unborn: false, changed: 3 };
-const COPY_OTHER = { path: "/Users/me/Documents/Acme/Argos_08-10-26", label: "Argos_08-10-26", id: "2f9c1a7b", offset: 100, kind: "clone", is_this: false, profile_name: "Kirmada", branch: "main", detached: false, unborn: false, changed: 0 };
-/** Two copies of acme/argos, the other one clean. */
-export const WORKSPACE_TWO = workspaceInfo({ name: "Argos_06-10-26_V1", remote: "acme/argos", copies: [COPY_THIS, COPY_OTHER] });
+const COPY_THIS = { path: "/repos/gitswitch", label: "Atlas_06-10-26_V1", id: "a1b2c3d4", offset: 0, kind: "clone", is_this: true, profile_name: "Kirmada", branch: "main", detached: false, unborn: false, changed: 3 };
+const COPY_OTHER = { path: "/Users/me/Documents/Acme/Atlas_08-10-26", label: "Atlas_08-10-26", id: "2f9c1a7b", offset: 100, kind: "clone", is_this: false, profile_name: "Kirmada", branch: "main", detached: false, unborn: false, changed: 0 };
+/** Two copies of acme/atlas, the other one clean. */
+export const WORKSPACE_TWO = workspaceInfo({ name: "Atlas_06-10-26_V1", remote: "acme/atlas", copies: [COPY_THIS, COPY_OTHER] });
 /** Two copies on main with changes in both: the amber note. */
 export const WORKSPACE_TWO_DIRTY = workspaceInfo({
-  name: "Argos_06-10-26_V1", remote: "acme/argos", copies: [COPY_THIS, { ...COPY_OTHER, changed: 1 }],
-  note: { level: "amber", text: "Both copies have main checked out with uncommitted changes (Argos_06-10-26_V1: 3 files, Argos_08-10-26: 1 file). Commits made in both will diverge and the second push will be refused — work on a branch per copy." },
+  name: "Atlas_06-10-26_V1", remote: "acme/atlas", copies: [COPY_THIS, { ...COPY_OTHER, changed: 1 }],
+  note: { level: "amber", text: "Both copies have main checked out with uncommitted changes (Atlas_06-10-26_V1: 3 files, Atlas_08-10-26: 1 file). Commits made in both will diverge and the second push will be refused — work on a branch per copy." },
 });
 /** This checkout is the second copy: offset 100 and a Compose project of its own. */
 export const WORKSPACE_TWO_OFFSET = workspaceInfo({
-  name: "Argos_08-10-26", id: "2f9c1a7b", offset: 100, compose_project: "argos_08-10-26-2f9c1a7b", remote: "acme/argos",
-  copies: [{ ...COPY_THIS, path: "/Users/me/Documents/Acme/Argos_06-10-26_V1", is_this: false, changed: 0 }, { ...COPY_OTHER, path: "/repos/gitswitch", is_this: true }],
-  env: [["GITSWITCH_WORKSPACE", "2f9c1a7b"], ["GITSWITCH_WORKSPACE_PATH", "/repos/gitswitch"], ["GITSWITCH_WORKSPACE_NAME", "Argos_08-10-26"], ["GITSWITCH_PORT_OFFSET", "100"], ["COMPOSE_PROJECT_NAME", "argos_08-10-26-2f9c1a7b"]],
-  banner: "GitSwitch workspace #2f9c1a7b · Argos_08-10-26 · port offset 100 ($GITSWITCH_PORT_OFFSET) · Compose project argos_08-10-26-2f9c1a7b (this copy's own)",
+  name: "Atlas_08-10-26", id: "2f9c1a7b", offset: 100, compose_project: "atlas_08-10-26-2f9c1a7b", remote: "acme/atlas",
+  copies: [{ ...COPY_THIS, path: "/Users/me/Documents/Acme/Atlas_06-10-26_V1", is_this: false, changed: 0 }, { ...COPY_OTHER, path: "/repos/gitswitch", is_this: true }],
+  env: [["GITSWITCH_WORKSPACE", "2f9c1a7b"], ["GITSWITCH_WORKSPACE_PATH", "/repos/gitswitch"], ["GITSWITCH_WORKSPACE_NAME", "Atlas_08-10-26"], ["GITSWITCH_PORT_OFFSET", "100"], ["COMPOSE_PROJECT_NAME", "atlas_08-10-26-2f9c1a7b"]],
+  banner: "GitSwitch workspace #2f9c1a7b · Atlas_08-10-26 · port offset 100 ($GITSWITCH_PORT_OFFSET) · Compose project atlas_08-10-26-2f9c1a7b (this copy's own)",
 });

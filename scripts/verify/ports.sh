@@ -43,7 +43,9 @@ start_server() { # <args> -> PORT PID CHILD
     local pyw; pyw="$("$PY" -c 'import os,sys;print(os.path.join(os.path.dirname(sys.executable),"pythonw.exe"))')"
     probe term_run "$SB/proj/work" "start \"\" /B \"$pyw\" $SB/server.py $1 > $SB/server.out" >/dev/null 2>&1
   else
-    probe term_run "$SB/proj/work" "nohup $PY $SB/server.py $1 > $SB/server.out 2>&1 & disown" >/dev/null 2>&1
+    # Input from /dev/null: GNU nohup on a terminal's input says "nohup:
+    # ignoring input" first, into the very file the port is read from.
+    probe term_run "$SB/proj/work" "nohup $PY $SB/server.py $1 < /dev/null > $SB/server.out 2>&1 & disown" >/dev/null 2>&1
   fi
   for i in $(seq 1 40); do [ -s "$SB/server.out" ] && break; sleep 0.25; done
   cat "$SB/server.out"
@@ -140,7 +142,7 @@ if [ "$DOCKER_UP" = 1 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
   sleep 1
   ok "  and Docker no longer lists it" "$(docker ps -q --no-trunc | grep -c "$CID" || true)" "0"
   ok "an id that is not an id is refused before anything runs" "$(pinvoke ports_container_stop '{"id":"f50b929f94ba; rm -rf /","project":null}' | jqf error)" "is not a container id"
-  ok "  and so is a project name that is not one" "$(pinvoke ports_container_stop '{"id":"f50b929f94ba","project":"Argos; true"}' | jqf error)" "is not a Compose project name"
+  ok "  and so is a project name that is not one" "$(pinvoke ports_container_stop '{"id":"f50b929f94ba","project":"Atlas; true"}' | jqf error)" "is not a Compose project name"
 else
   echo "  SKIPPED: Docker is not running or the image $IMAGE is not present — the container checks need it"
 fi
