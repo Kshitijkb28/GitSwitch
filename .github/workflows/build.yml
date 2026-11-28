@@ -26,7 +26,9 @@ jobs:
   # the suite runs the REAL helper against the runner's real system paths
   # (LOCK_REAL=1) and uninstalls it afterwards. Throwaway VMs; nothing else
   # could prove Linux and Windows without a person at a prompt.
+  # A manual run is for the installers alone: the pushes test the code.
   verify-lock:
+    if: github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -179,6 +181,7 @@ jobs:
   # the headless browser suites — including the live one against the real
   # backend in a sandbox.
   verify-frontend:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -435,6 +438,10 @@ jobs:
           # latest.json is written by release-updater once every platform is
           # in, with an entry per installer (the action's names one per OS).
           includeUpdaterJson: false
+          # npm, which installed the dependencies above. Left to itself the
+          # action picks bun for the bun.lock the Mac's tooling keeps, and the
+          # runners have no bun.
+          tauriScript: npm run tauri
           args: ${{ matrix.args }} ${{ steps.updater.outputs.config }}
 
       # Each installer the updater can install from, with the signature the
