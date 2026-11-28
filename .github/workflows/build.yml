@@ -87,46 +87,54 @@ jobs:
       - name: Setup Bun
         if: matrix.os != 'windows-latest'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # Every suite runs even when an earlier one fails, so one run shows every
+      # failure; the step then fails, naming them.
       - name: Git suites (Changes sandbox, regression, submodules, LFS, sync, tree, stashes, states)
         if: matrix.os != 'windows-latest'
         shell: bash
         run: |
-          bash scripts/verify/sandbox.sh
-          bash scripts/verify/regression.sh
-          bash scripts/verify/identity.sh
-          bash scripts/verify/findrepos.sh
-          bash scripts/verify/folders.sh
-          bash scripts/verify/hostile.sh
-          bash scripts/verify/uninstall.sh
-          bash scripts/verify/apps.sh
-          bash scripts/verify/github.sh
-          bash scripts/verify/submodules.sh
-          bash scripts/verify/lfs.sh
-          bash scripts/verify/sync.sh
-          bash scripts/verify/tree.sh
-          bash scripts/verify/stash.sh
-          bash scripts/verify/states.sh
-          bash scripts/verify/ports.sh
-          bash scripts/verify/workspace.sh
-          NETSPEED_LIVE=1 bash scripts/verify/netspeed.sh
+          failed=""
+          suite() { echo "::group::${*: -1}"; "$@" || failed="$failed ${*: -1}"; echo "::endgroup::"; }
+          suite bash scripts/verify/sandbox.sh
+          suite bash scripts/verify/regression.sh
+          suite bash scripts/verify/identity.sh
+          suite bash scripts/verify/findrepos.sh
+          suite bash scripts/verify/folders.sh
+          suite bash scripts/verify/hostile.sh
+          suite bash scripts/verify/uninstall.sh
+          suite bash scripts/verify/apps.sh
+          suite bash scripts/verify/github.sh
+          suite bash scripts/verify/submodules.sh
+          suite bash scripts/verify/lfs.sh
+          suite bash scripts/verify/sync.sh
+          suite bash scripts/verify/tree.sh
+          suite bash scripts/verify/stash.sh
+          suite bash scripts/verify/states.sh
+          suite bash scripts/verify/ports.sh
+          suite bash scripts/verify/workspace.sh
+          suite env NETSPEED_LIVE=1 bash scripts/verify/netspeed.sh
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
       # The same suites under Git Bash. Informational until they have been seen
       # green there: a failure is reported in the log and the step is marked,
-      # but does not fail the run.
+      # but does not fail the run. Every suite runs, as above.
       - name: Git suites (Windows, Git Bash — informational)
         if: matrix.os == 'windows-latest'
         continue-on-error: true
         shell: bash
         run: |
-          bash scripts/verify/sandbox.sh
-          bash scripts/verify/regression.sh
-          bash scripts/verify/folders.sh
-          bash scripts/verify/hostile.sh
-          bash scripts/verify/submodules.sh
-          bash scripts/verify/lfs.sh
-          bash scripts/verify/sync.sh
-          bash scripts/verify/tree.sh
-          bash scripts/verify/stash.sh
-          bash scripts/verify/states.sh
+          failed=""
+          suite() { echo "::group::${*: -1}"; "$@" || failed="$failed ${*: -1}"; echo "::endgroup::"; }
+          suite bash scripts/verify/sandbox.sh
+          suite bash scripts/verify/regression.sh
+          suite bash scripts/verify/folders.sh
+          suite bash scripts/verify/hostile.sh
+          suite bash scripts/verify/submodules.sh
+          suite bash scripts/verify/lfs.sh
+          suite bash scripts/verify/sync.sh
+          suite bash scripts/verify/tree.sh
+          suite bash scripts/verify/stash.sh
+          suite bash scripts/verify/states.sh
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
       - name: Terminal suite (Windows, cmd.exe — informational)
         if: matrix.os == 'windows-latest'
         continue-on-error: true
@@ -141,9 +149,12 @@ jobs:
         shell: bash
         run: |
           powershell -NoProfile -NonInteractive -Command "Get-NetTCPConnection -State Listen | Select-Object -First 5 LocalAddress,LocalPort,OwningProcess | ConvertTo-Json -Compress"
-          bash scripts/verify/ports.sh
-          bash scripts/verify/workspace.sh
-          NETSPEED_LIVE=1 bash scripts/verify/netspeed.sh
+          failed=""
+          suite() { echo "::group::${*: -1}"; "$@" || failed="$failed ${*: -1}"; echo "::endgroup::"; }
+          suite bash scripts/verify/ports.sh
+          suite bash scripts/verify/workspace.sh
+          suite env NETSPEED_LIVE=1 bash scripts/verify/netspeed.sh
+          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
       # A real shell in a real pty, through the real git shim. Kept separate so
       # a failure here is attributed to the terminal rather than to git.
       # The shell is pinned per platform: runners set SHELL=/bin/bash even on
