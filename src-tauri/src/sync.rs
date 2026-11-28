@@ -1138,7 +1138,7 @@ fn rw(st: &SyncState, root: &Path, key: &str, normal: std::time::Duration) -> Gi
 /// file Git LFS manages — what an autostash would carry. When git cannot say,
 /// the answer is yes: then nothing is written as a stub.
 async fn dirty_large_file(repo: &Path) -> bool {
-    let Some(changed) = g(repo).args(["diff", "--name-only", "-z", "HEAD"]).ok_text().await else { return false };
+    let Some(changed) = g(repo).explicit().args(["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD"]).ok_text().await else { return false };
     let paths: Vec<&str> = changed.split('\0').filter(|p| !p.is_empty()).collect();
     if paths.is_empty() {
         return false;
@@ -1572,7 +1572,10 @@ fn some_of(names: &[String]) -> String {
 /// either. A caller about to throw work away needs "not known to be clean"
 /// told apart from "clean".
 async fn status_entries(repo: &Path) -> Result<Vec<git_status::ChangeEntry>, String> {
+    // Explicit: Assess, Run, Continue and Abort are the person's own, and a
+    // file their filter says is unchanged must not read as an edit here.
     let out = GitCmd::at(repo)
+        .explicit()
         .top_flag("--no-optional-locks")
         .args(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=none"])
         .run()
@@ -1856,10 +1859,10 @@ pub async fn gather_facts(repo_path: &str, fetch: bool) -> Result<SyncFacts, App
             }
         }
     }
-    let upstream_changed = name_only(&repo, &["diff", "--name-only", "--ignore-submodules=none", &format!("HEAD...{}", upstream_ref)]).await;
+    let upstream_changed = name_only(&repo, &["diff", "--name-only", "--ignore-submodules=none", &format!("HEAD...{}", upstream_ref), "--"]).await;
     // --no-renames: a file upstream renamed is an addition at its new path
     // all the same, and an untracked file sitting there is in its way.
-    let upstream_added = name_only(&repo, &["diff", "--name-only", "--diff-filter=A", "--no-renames", "--ignore-submodules=none", &format!("HEAD...{}", upstream_ref)]).await;
+    let upstream_added = name_only(&repo, &["diff", "--name-only", "--diff-filter=A", "--no-renames", "--ignore-submodules=none", &format!("HEAD...{}", upstream_ref), "--"]).await;
     // Submodules upstream added: the run downloads the ones its .gitmodules
     // declares; one without an entry cannot be fetched by anything.
     let (new_submodules, new_unmapped) = new_gitlinks(&repo, &upstream_ref, &upstream_added).await;
@@ -1983,12 +1986,12 @@ pub async fn gather_facts(repo_path: &str, fetch: bool) -> Result<SyncFacts, App
                     f.head_is_ancestor_of_target = is_ancestor(&sub, h, t).await;
                     f.target_is_ancestor_of_head = is_ancestor(&sub, t, h).await;
                     let (dirty, _) = dirty_sets(&sub).await;
-                    let changed = name_only(&sub, &["diff", "--name-only", "--ignore-submodules=none", &format!("{}...{}", h, t)]).await;
+                    let changed = name_only(&sub, &["diff", "--name-only", "--ignore-submodules=none", &format!("{}...{}", h, t), "--"]).await;
                     f.dirty_overlap = dirty.into_iter().filter(|p| changed.contains(p)).collect();
                     if !same_oid(h, t) {
                         // What moving it onto the target would write that is
                         // not tracked here yet: git will not overwrite those.
-                        let added = name_only(&sub, &["diff", "--name-only", "--diff-filter=A", "--no-renames", "--ignore-submodules=none", &format!("{}...{}", h, t)]).await;
+                        let added = name_only(&sub, &["diff", "--name-only", "--diff-filter=A", "--no-renames", "--ignore-submodules=none", &format!("{}...{}", h, t), "--"]).await;
                         f.untracked_overlap = untracked_among(&sub, &added, t).await;
                     }
                     if !same_oid(h, t) {
@@ -3218,7 +3221,7 @@ async fn already_in_head(repo: &Path, commit: &str) -> bool {
     // A plain patch whatever the person's diff settings: prefixes, colour,
     // external tools and renames all as `git apply` reads them.
     let Ok(patch) = g(repo)
-        .args(["diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", &format!("{}^", commit), commit])
+        .args(["diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", &format!("{}^", commit), commit, "--"])
         .run()
         .await
     else {

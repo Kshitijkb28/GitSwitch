@@ -23,7 +23,7 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
     if let Some(a) = var("AppData") {
         return Some(a.join("GitHub CLI"));
     }
-    dirs::home_dir().map(|h| h.join(".config").join("gh"))
+    crate::paths::home_dir().map(|h| h.join(".config").join("gh"))
 }
 
 /// A token in the environment makes gh answer as that token's account, which

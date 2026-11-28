@@ -107,16 +107,7 @@ fn stored_folders(dirs: &[String]) -> Vec<String> {
     out
 }
 
-/// Expand a leading `~/` to the home directory so stored paths always compare
-/// equal to absolute paths (scanners and pickers produce absolute paths).
-fn expand_tilde(dir: &str) -> String {
-    if let Some(rest) = dir.strip_prefix("~/") {
-        if let Some(home) = dirs::home_dir() {
-            return home.join(rest).to_string_lossy().to_string();
-        }
-    }
-    dir.to_string()
-}
+use crate::paths::expand_tilde;
 
 /// What every field must satisfy before it is written into a git config.
 /// Values are quoted on the way out (paths.rs), so this is not about git's
@@ -619,7 +610,7 @@ mod tests {
 
     #[test]
     fn tilde_paths_expand_to_home() {
-        let home = dirs::home_dir().unwrap().to_string_lossy().to_string();
+        let home = crate::paths::home_dir().unwrap().to_string_lossy().to_string();
         assert_eq!(
             crate::paths::norm(&expand_tilde("~/projects/work")),
             crate::paths::norm(&format!("{}/projects/work", home))

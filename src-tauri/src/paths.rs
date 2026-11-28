@@ -263,9 +263,96 @@ pub fn home_dir() -> Option<std::path::PathBuf> {
     dirs::home_dir()
 }
 
+/// The suites' home on Windows (`GITSWITCH_HOME`, debug builds only). There
+/// `dirs` asks the system for the roaming, local, cache and desktop folders
+/// and ignores HOME, so a suite whose home is a sandbox would reach the
+/// person's real ones. On macOS and Linux `dirs` already follows HOME.
+fn test_home() -> Option<std::path::PathBuf> {
+    #[cfg(all(debug_assertions, windows))]
+    if let Some(dir) = std::env::var_os("GITSWITCH_HOME").filter(|d| !d.is_empty()) {
+        return Some(dir.into());
+    }
+    None
+}
+
+/// `real`, or the same folder under the suites' home (`test_home`).
+fn under_home(real: Option<std::path::PathBuf>, test_home: Option<std::path::PathBuf>, rel: &[&str]) -> Option<std::path::PathBuf> {
+    match test_home {
+        Some(home) => Some(rel.iter().fold(home, |p, r| p.join(r))),
+        None => real,
+    }
+}
+
+/// The roaming config folder (`%APPDATA%`, `~/.config`, `~/Library/Application Support`).
+pub fn config_dir() -> Option<std::path::PathBuf> {
+    under_home(dirs::config_dir(), test_home(), &["AppData", "Roaming"])
+}
+
+/// The local data folder (`%LOCALAPPDATA%`, `~/.local/share`).
+pub fn local_data_dir() -> Option<std::path::PathBuf> {
+    under_home(dirs::data_local_dir(), test_home(), &["AppData", "Local"])
+}
+
+/// The cache folder (`%LOCALAPPDATA%`, `~/.cache`, `~/Library/Caches`).
+pub fn cache_dir() -> Option<std::path::PathBuf> {
+    under_home(dirs::cache_dir(), test_home(), &["AppData", "Local"])
+}
+
+/// The desktop folder (only the Windows uninstall list, and the suites'
+/// tripwire, ask for it).
+#[cfg(any(windows, test))]
+pub fn desktop_dir() -> Option<std::path::PathBuf> {
+    under_home(dirs::desktop_dir(), test_home(), &["Desktop"])
+}
+
+/// A leading `~/` (and a lone `~`; on Windows `~\` too) as the home folder,
+/// so stored paths compare equal to the absolute paths scanners and pickers
+/// produce.
+pub fn expand_tilde(p: &str) -> String {
+    expand_tilde_with(home_dir().as_deref(), p)
+}
+
+/// `expand_tilde` with the home folder given.
+pub fn expand_tilde_with(home: Option<&std::path::Path>, p: &str) -> String {
+    let Some(home) = home else { return p.to_string() };
+    if p == "~" {
+        return home.to_string_lossy().to_string();
+    }
+    let rest = p.strip_prefix("~/").or_else(|| if cfg!(windows) { p.strip_prefix("~\\") } else { None });
+    match rest {
+        Some(r) => home.join(r).to_string_lossy().to_string(),
+        None => p.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Under the suites' home each folder lies inside it; without one, the
+    /// system's answer stands.
+    #[test]
+    fn folders_follow_the_suites_home_when_given_one() {
+        let home = std::path::PathBuf::from("/sandbox/home");
+        let real = Some(std::path::PathBuf::from("/real/AppData/Roaming"));
+        assert_eq!(under_home(real.clone(), Some(home.clone()), &["AppData", "Roaming"]), Some(home.join("AppData").join("Roaming")));
+        assert_eq!(under_home(real.clone(), None, &["AppData", "Roaming"]), real);
+        assert_eq!(under_home(None, Some(home.clone()), &["Desktop"]), Some(home.join("Desktop")));
+        #[cfg(not(windows))]
+        assert_eq!(test_home(), None, "only Windows needs the override: dirs follows HOME elsewhere");
+    }
+
+    #[test]
+    fn a_leading_tilde_is_the_home_folder() {
+        let home = std::path::Path::new("/h/me");
+        assert_eq!(expand_tilde_with(Some(home), "~/work/app"), home.join("work/app").to_string_lossy());
+        assert_eq!(expand_tilde_with(Some(home), "~"), home.to_string_lossy());
+        assert_eq!(expand_tilde_with(Some(home), "/abs/~/x"), "/abs/~/x");
+        assert_eq!(expand_tilde_with(Some(home), "~other/x"), "~other/x");
+        assert_eq!(expand_tilde_with(None, "~/x"), "~/x");
+        #[cfg(windows)]
+        assert_eq!(expand_tilde_with(Some(home), "~\\w"), home.join("w").to_string_lossy());
+    }
 
     #[test]
     fn only_plain_names_pass_as_a_path_the_repository_supplies() {

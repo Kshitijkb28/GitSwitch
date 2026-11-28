@@ -427,6 +427,32 @@ ok "  nothing ran" "ran:[$(fired)]" "ran:[]"
 dirty "$BX/f.txt"; reset; GIT_OPTIONAL_LOCKS=0 git -C "$BX" status --porcelain >/dev/null 2>&1
 ok "control: plain status runs that filter" "$(fired)" "byteclean"
 
+# A diff of two trees reads no work tree, the submodules' included: with a
+# submodule whose own config names a filter that cannot be switched off for
+# one command, the History file diff and the Stashes card still answer, while
+# a status of the work tree checks that submodule and is refused.
+TT="$SB/twotrees"; newrepo "$TT"; printf 'a\n' > "$TT/a.txt"; git -C "$TT" add a.txt; git -C "$TT" -c user.name=x -c user.email=x@x.test commit -qm a
+git -C "$TT" submodule add -q "$SB/sub-src" sub >/dev/null 2>&1; git -C "$TT" -c user.name=x -c user.email=x@x.test commit -qm sub
+TTC="$(git -C "$TT" rev-parse HEAD)"
+printf 'b\n' >> "$TT/a.txt"; git -C "$TT" stash -q
+TTCFG="$(cd "$TT/sub" && git rev-parse --path-format=absolute --git-path config)"
+printf '[filter "\377"]\n\tclean = %s\n' "$(mk twoclean filter)" >> "$TTCFG"
+PTT="$(jstr "$TT")"
+reset; out="$(pcall changes_repo_status "{\"repoPath\":$PTT}")"
+ok "control: a status of that work tree checks the submodule and is refused" "$out" "cannot be switched off for one command"
+J="{\"repoPath\":$PTT,\"hash\":\"$TTC\",\"path\":\"sub\"}"
+reset; out="$(pcall history_commit_file_diff "$J")"
+ok "a diff of two trees never looks inside a submodule: the History file diff of the gitlink answers" "$out" "Subproject commit"
+J="{\"repoPath\":$PTT,\"index\":0}"
+out="$(pcall changes_stash_show "$J")"
+ok "  and the Stashes card lists what a stash holds" "$out" "a.txt"
+ok "  nothing ran" "ran:[$(fired)]" "ran:[]"
+# A stash with untracked files: the Stashes card hashes the empty tree from
+# standard input (hash-object -t tree --stdin), which writes nothing.
+SU="$SB/stashu"; newrepo "$SU"; printf 'n\n' > "$SU/new.txt"; git -C "$SU" stash -u -q
+PSU="$(jstr "$SU")"
+passive_row "Stashes card: a stash with untracked files" changes_stash_show "{\"repoPath\":$PSU,\"index\":0}" "$SU"
+
 # diff.submodule=diff in the superproject's own config makes a patch that
 # touches a submodule run `git diff` inside it, with the submodule's own
 # diff.external and textconv.
@@ -630,6 +656,38 @@ ok "  the committed blob is the filtered content" "$(git -C "$E" cat-file -p HEA
 dirty "$E/secret.txt"
 reset; pcall changes_repo_status "{\"repoPath\":$PE}" >/dev/null
 ok "  and the app's status does not run that filter" "ran:[$(fired)]" "ran:[]"
+
+# Continue's skip check is part of the person's own action, so it runs with
+# the repository's own clean filter: a git-crypt style file that is only
+# stat-dirty is no edit, and a rebase stop its resolution left empty is
+# skipped, not refused. A real edit is still protected.
+CR="$SB/crypt-rebase"; newrepo "$CR"
+git -C "$CR" config user.name Lab; git -C "$CR" config user.email lab@example.test; git -C "$CR" config commit.gpgsign false
+printf 'secret.txt filter=crypt\n' > "$CR/.gitattributes"
+git -C "$CR" config filter.crypt.clean "$(mk cryptclean2 "s/^/ENC:/")"
+git -C "$CR" config filter.crypt.smudge "$(mk cryptsmudge2 "s/^ENC://")"
+git -C "$CR" config filter.crypt.required true
+printf 'hello\n' > "$CR/secret.txt"; printf 'base\n' > "$CR/conflict.txt"
+git -C "$CR" add -A; git -C "$CR" commit -qm base
+git -C "$CR" checkout -q -b up; printf 'THEIRS\n' > "$CR/conflict.txt"; git -C "$CR" commit -qam theirs
+git -C "$CR" checkout -q -; printf 'MINE\n' > "$CR/conflict.txt"; git -C "$CR" commit -qam mine
+git -C "$CR" rebase up >/dev/null 2>&1
+printf 'THEIRS\n' > "$CR/conflict.txt"; git -C "$CR" add conflict.txt
+ok "(control: the rebase stopped, and its pick is empty once resolved)" "$([ -d "$CR/.git/rebase-merge" ] && echo stopped):$(git -C "$CR" diff --cached --quiet HEAD; echo rc=$?)" "stopped:rc=0"
+cp -R "$CR" "$CR-edit"
+dirty "$CR/secret.txt"
+ok "(control: with the filter off, as a passive check would run, secret.txt reads as changed)" "$(GIT_OPTIONAL_LOCKS=0 git -C "$CR" -c filter.crypt.clean= -c filter.crypt.required=false diff --quiet --ignore-submodules --; echo rc=$?)" "rc=1"
+dirty "$CR/secret.txt"
+PCR="$(jstr "$CR")"
+reset; out="$(pcall changes_continue "{\"repoPath\":$PCR,\"allowMarkers\":false}")"
+ok "Continue checks with the repository's own filter: the empty stop is skipped" "$out" "Finished the rebase"
+ok "  the branch ends with their commit" "$(git -C "$CR" log -1 --format=%s)" "theirs"
+ok "  and secret.txt still reads hello" "$(cat "$CR/secret.txt")" "hello"
+printf 'changed\n' > "$CR-edit/secret.txt"
+PCRE="$(jstr "$CR-edit")"
+out="$(pcall changes_continue "{\"repoPath\":$PCRE,\"allowMarkers\":false}")"
+ok "a real edit to that file is still protected: the skip is refused" "$out" "skip-would-discard"
+ok "  and the edit is still there" "$(cat "$CR-edit/secret.txt")" "changed"
 
 # A husky style hooks folder in the repository's own config: the app's commit
 # runs its pre-commit hook.

@@ -35,6 +35,16 @@ fn store() -> Store {
     Store::System
 }
 
+/// The folder tokens are kept in, or `None` for the system's own store (the
+/// keychain): what the suites' tripwire checks (probe `sandbox_paths`).
+#[cfg(test)]
+pub(crate) fn store_dir() -> Option<PathBuf> {
+    match store() {
+        Store::Files(dir) => Some(dir),
+        Store::System => None,
+    }
+}
+
 fn file_for(dir: &Path, key: &str) -> PathBuf {
     dir.join(key.replace(':', "_"))
 }

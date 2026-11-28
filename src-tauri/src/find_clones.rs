@@ -831,7 +831,7 @@ pub async fn find_unlisted(scan_id: String, extra_roots: Vec<String>) -> Result<
     let profs = crate::profiles::load_profiles()?.profiles;
     let state = scan(&scan_id);
     tokio::task::spawn_blocking(move || {
-        let home = dirs::home_dir();
+        let home = crate::paths::home_dir();
         find_in(home.as_deref(), &extra_roots, &profs, &state, Limits::default())
     })
     .await

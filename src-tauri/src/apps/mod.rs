@@ -345,7 +345,7 @@ pub(crate) fn unsys(path: &Path) -> PathBuf {
 }
 
 pub(crate) fn home() -> PathBuf {
-    dirs::home_dir().unwrap_or_default()
+    crate::paths::home_dir().unwrap_or_default()
 }
 
 fn data_dir() -> Option<PathBuf> {

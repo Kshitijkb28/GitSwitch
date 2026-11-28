@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn get_ssh_dir() -> Result<PathBuf, AppError> {
     let home = crate::paths::home_dir().ok_or(AppError::Ssh("Cannot find home directory".into()))?;
@@ -261,15 +261,44 @@ pub async fn resolve_key_account(key_path: &str) -> Result<Option<String>, AppEr
     }
 }
 
+/// Files in ~/.ssh that are never a key: ssh's own, and backups. Compared in
+/// lower case, as Windows and macOS find `CONFIG` when asked for `config`.
+fn is_ssh_own_file(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.ends_with(".pub")
+        || matches!(name.as_str(), "config" | "environment" | "rc")
+        || ["known_hosts", "authorized_keys", "allowed_signers"].iter().any(|p| name.starts_with(p))
+        || name.contains("backup")
+}
+
+/// Whether `name` in `ssh_dir` is a private key, as the SSH page lists them:
+/// a conventional `id_*` name, or any file with a `.pub` beside it.
+fn is_key_name(ssh_dir: &Path, name: &str) -> bool {
+    !is_ssh_own_file(name) && (name.starts_with("id_") || ssh_dir.join(format!("{}.pub", name)).exists())
+}
+
 pub fn delete_ssh_key(key_path: &str) -> Result<(), AppError> {
-    let ssh_dir = get_ssh_dir()?;
+    delete_key_in(&get_ssh_dir()?, key_path)
+}
+
+/// Deletes a key and its `.pub`, only directly inside `ssh_dir` and only one
+/// the SSH page would list: never `config`, `known_hosts`, `authorized_keys`
+/// or any other file that is not a key pair.
+fn delete_key_in(ssh_dir: &Path, key_path: &str) -> Result<(), AppError> {
     let path = PathBuf::from(key_path);
 
     // Safety: only allow deleting keys that live directly inside ~/.ssh
-    if path.parent() != Some(ssh_dir.as_path()) {
+    if path.parent() != Some(ssh_dir) {
         return Err(AppError::Ssh(
             "Refusing to delete a key outside of ~/.ssh".into(),
         ));
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    if !is_key_name(ssh_dir, name) {
+        return Err(AppError::Ssh(format!(
+            "Refusing to delete {}: it is not an SSH key (only a key with its .pub, or an id_* key, can be deleted here).",
+            name
+        )));
     }
 
     if path.exists() {
@@ -295,20 +324,7 @@ pub fn list_ssh_keys() -> Result<Vec<String>, AppError> {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if name.ends_with(".pub") {
-                continue;
-            }
-            // Skip well-known non-key files.
-            if matches!(
-                name,
-                "config" | "known_hosts" | "known_hosts.old" | "authorized_keys" | "environment"
-            ) || name.contains("backup")
-            {
-                continue;
-            }
-            // A private key: conventional id_* name, or any file with a .pub sibling.
-            let has_pub_sibling = ssh_dir.join(format!("{}.pub", name)).exists();
-            if name.starts_with("id_") || has_pub_sibling {
+            if is_key_name(&ssh_dir, name) {
                 keys.push(path.to_string_lossy().to_string());
             }
         }
@@ -321,6 +337,37 @@ pub fn list_ssh_keys() -> Result<Vec<String>, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Delete takes a key pair and nothing else: ssh's own files, a file with
+    /// no `.pub`, a planted `CONFIG.pub` and anything outside the folder stay.
+    #[test]
+    fn delete_takes_only_a_key_pair_from_the_ssh_folder() {
+        let dir = std::env::temp_dir().join(format!("gitswitch-ssh-delete-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let ssh = dir.join(".ssh");
+        fs::create_dir_all(ssh.join("sub")).unwrap();
+        for f in ["config", "known_hosts", "known_hosts.old", "authorized_keys", "allowed_signers", "notes", "CONFIG.pub", "id_ed25519_a", "id_ed25519_a.pub", "mykey", "mykey.pub"] {
+            fs::write(ssh.join(f), "x").unwrap();
+        }
+        fs::write(dir.join("outside"), "x").unwrap();
+        fs::write(dir.join("outside.pub"), "x").unwrap();
+        let at = |n: &str| ssh.join(n).to_string_lossy().to_string();
+
+        for n in ["config", "known_hosts", "known_hosts.old", "authorized_keys", "allowed_signers", "notes", "CONFIG"] {
+            let err = delete_key_in(&ssh, &at(n)).expect_err(n).to_string();
+            assert!(err.contains("not an SSH key"), "{}: {}", n, err);
+        }
+        assert!(["config", "known_hosts", "known_hosts.old", "authorized_keys", "allowed_signers", "notes"].iter().all(|n| ssh.join(n).exists()), "refused files stay");
+        assert!(delete_key_in(&ssh, &dir.join("outside").to_string_lossy()).is_err());
+        assert!(delete_key_in(&ssh, &ssh.join("sub").join("..").join("mykey").to_string_lossy()).is_err());
+        assert!(dir.join("outside").exists() && ssh.join("mykey").exists());
+
+        delete_key_in(&ssh, &at("id_ed25519_a")).unwrap();
+        delete_key_in(&ssh, &at("mykey")).unwrap();
+        assert!(!ssh.join("id_ed25519_a").exists() && !ssh.join("id_ed25519_a.pub").exists());
+        assert!(!ssh.join("mykey").exists() && !ssh.join("mykey.pub").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn authenticated_greeting_yields_login() {

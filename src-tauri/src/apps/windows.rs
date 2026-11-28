@@ -2356,7 +2356,7 @@ $j = ConvertTo-Json -InputObject $out -Compress
         if let Some(p) = env_dir("ProgramData") {
             places.push((p.join(r"Microsoft\Windows\Start Menu\Programs"), true, "Start menu (everyone)".into()));
         }
-        if let Some(d) = dirs::desktop_dir() {
+        if let Some(d) = crate::paths::desktop_dir() {
             places.push((d, false, "Desktop".into()));
         }
         if let Some(p) = env_dir("PUBLIC") {

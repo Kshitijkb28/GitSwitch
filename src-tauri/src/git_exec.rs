@@ -183,6 +183,9 @@ pub struct GitCmd {
     /// The History fetch (`history_fetch`): a passive command, whatever its
     /// subcommand says.
     history_fetch: bool,
+    /// A check inside an action the person started (`explicit`): it runs as
+    /// a write does, whatever its subcommand says.
+    explicit: bool,
     /// The `-c` pairs `settle` worked out from the repository's own config
     /// (see `neutralising_cfg`, `credential_cfg`).
     neutral: Vec<(String, String)>,
@@ -206,6 +209,7 @@ impl GitCmd {
             stall: None,
             log_output: true,
             history_fetch: false,
+            explicit: false,
             neutral: Vec::new(),
             settled: false,
         }
@@ -342,6 +346,26 @@ impl GitCmd {
         self
     }
 
+    /// A check inside an action the person started (Continue's skip check,
+    /// Update's tree checks): it runs as a write does, with the repository's
+    /// own filters and hooks, so it sees what the action itself will see a
+    /// moment later. Never for a command that can run on its own.
+    pub fn explicit(mut self) -> Self {
+        self.explicit = true;
+        self
+    }
+
+    /// What this command is (`shape`), as an explicit check when it is one.
+    fn shape_of(&self) -> Shape {
+        debug_assert!(!(self.explicit && self.history_fetch), "a History fetch is never explicit");
+        let s = shape(&self.args, self.history_fetch);
+        if self.explicit {
+            Shape { class: Class::Write, read: Read::None, diff_flags_at: None, hooks_pin: false, recurse: false, ..s }
+        } else {
+            s
+        }
+    }
+
     /// The subcommand name, for error messages.
     fn subcommand(&self) -> String {
         self.args
@@ -361,7 +385,7 @@ impl GitCmd {
     /// spawns it; so does sparse.rs's progress reader, whose clock is its own
     /// (it calls `settled` first, as `run` does).
     pub(crate) fn prepare(&self) -> (tokio::process::Command, Vec<String>) {
-        let shape = shape(&self.args, self.history_fetch);
+        let shape = self.shape_of();
         // What the repository's config says is only known once `settle` has
         // read it; without that a passive diff or status would run with the
         // repository's filters live.
@@ -685,7 +709,7 @@ impl GitCmd {
     /// read cached while the command ran (a half-downloaded submodule) does
     /// not outlive it.
     pub(crate) fn forget_when_done(&self) -> ForgetAfterWrite {
-        ForgetAfterWrite((shape(&self.args, self.history_fetch).class == Class::Write).then(|| self.repo.clone()))
+        ForgetAfterWrite((self.shape_of().class == Class::Write).then(|| self.repo.clone()))
     }
 
     /// The `-c` pairs this command gets before the caller's own (see the
@@ -719,7 +743,7 @@ impl GitCmd {
             return Ok(());
         }
         self.settled = true;
-        let shape = shape(&self.args, self.history_fetch);
+        let shape = self.shape_of();
         #[cfg(test)]
         test_support::record(self.repo.as_deref(), &self.args, shape.class);
         if shape.class == Class::Write {
@@ -963,6 +987,37 @@ fn positionals<'a>(rest: &[&'a str], valued: &[&str]) -> Vec<&'a str> {
     out
 }
 
+/// `diff <rev> <rev> -- …`, or one `A..B` / `A...B` before the `--`: two
+/// trees, so git reads no work tree, the submodules' included. Only with a
+/// `--` (without it a second word may be a path: `diff HEAD sub`), and only
+/// when every option before it is one known to take no separate value
+/// (`-S x`, `--diff-filter A` take one). Unsure: not two trees.
+fn two_trees(rest: &[&str]) -> bool {
+    const BARE: &[&str] = &[
+        "--quiet", "--exit-code", "--name-only", "--name-status", "--numstat", "--stat", "--raw", "--patch", "-p", "-z", "--binary", "--full-index", "--no-abbrev",
+        "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--merge-base",
+    ];
+    let Some(dd) = rest.iter().position(|a| *a == "--") else { return false };
+    let (mut revs, mut range, mut eoo) = (0, false, false);
+    for a in &rest[..dd] {
+        if !eoo && *a == "--end-of-options" {
+            eoo = true;
+            continue;
+        }
+        if !eoo && a.starts_with('-') {
+            // `--submodule=log|diff` reads inside the submodule: stays unsure.
+            let known = BARE.contains(a) || (a.starts_with("--") && a.contains('=') && !a.starts_with("--submodule"));
+            if !known {
+                return false;
+            }
+            continue;
+        }
+        revs += 1;
+        range |= a.contains("..");
+    }
+    revs >= 2 || (revs == 1 && range)
+}
+
 /// A pretty format or option that makes git verify signatures.
 fn asks_signature(arg: &str) -> bool {
     arg == "--show-signature" || arg.contains("%(signature") || arg.match_indices("%G").any(|(i, _)| arg[i + 2..].starts_with(['?', 'S', 'K', 'F', 'P', 'T', 'G']))
@@ -1016,13 +1071,14 @@ fn shape(args: &[String], history_fetch: bool) -> Shape {
     let own_format = opts.iter().any(|a| a.starts_with("--format") || a.starts_with("--pretty") || *a == "--oneline");
     // Whether git may look inside the submodules' work trees (`recurse`):
     // unless told to ignore them, or to ignore their work trees, a status or
-    // a diff against the work tree does. The repository's own
-    // `diff.ignoreSubmodules` or `submodule.<name>.ignore` cannot be relied on.
+    // a diff against the work tree does; a diff of two trees never does
+    // (`two_trees`). The repository's own `diff.ignoreSubmodules` or
+    // `submodule.<name>.ignore` cannot be relied on.
     let subs_ignored = opts.iter().any(|a| matches!(*a, "--ignore-submodules" | "--ignore-submodules=all" | "--ignore-submodules=dirty"));
     let recursing = |s: Shape, recurse: bool| Shape { recurse: recurse && !subs_ignored, ..s };
     match args[at].as_str() {
         "status" => recursing(passive(Read::Neutral, None), true),
-        "diff" => recursing(passive(Read::Neutral, Some(at + 1)), !has("--cached") && !has("--staged") && !has("--no-index")),
+        "diff" => recursing(passive(Read::Neutral, Some(at + 1)), !has("--cached") && !has("--staged") && !has("--no-index") && !two_trees(&rest)),
         "diff-files" => recursing(passive(Read::Neutral, Some(at + 1)), true),
         "diff-index" => recursing(passive(Read::Neutral, Some(at + 1)), !has("--cached")),
         "diff-tree" | "range-diff" => passive(Read::Neutral, Some(at + 1)),
@@ -1078,6 +1134,12 @@ fn shape(args: &[String], history_fetch: bool) -> Shape {
         }
         "worktree" if first_arg == Some("list") => passive(Read::None, None),
         "credential" if first_arg == Some("fill") => passive(Read::Credential, None),
+        // Hashing stdin without -w writes nothing, and git applies no filter
+        // to stdin unless --path names one. A file or --path goes through that
+        // path's clean filter: a write then, as before.
+        "hash-object" if !has("-w") && has("--stdin") && !has("--stdin-paths") && !opts.iter().any(|a| a.starts_with("--path")) && positionals(&rest, &["-t"]).is_empty() => {
+            passive(Read::None, None)
+        }
         _ => write(at),
     }
 }
@@ -1517,7 +1579,22 @@ struct ConfigSlot<T> {
     cell: std::sync::Arc<tokio::sync::OnceCell<T>>,
 }
 
-type ReadCache<T> = std::sync::Mutex<std::collections::HashMap<ConfigKey, ConfigSlot<T>>>;
+/// A cached read is kept per runtime: whether it was asked for on
+/// `run_blocking`'s own runtime, then the folder's key. A read one runtime
+/// started moves only when that runtime polls it, so a `run_blocking` caller
+/// that waited on the app runtime's read while blocking one of its workers
+/// could wait on itself. Two cells never wait on each other.
+type CacheKey = (bool, ConfigKey);
+
+type ReadCache<T> = std::sync::Mutex<std::collections::HashMap<CacheKey, ConfigSlot<T>>>;
+
+/// Whether this thread is one of `run_blocking`'s runtime (`blocking_runtime`).
+fn on_blocking_runtime() -> bool {
+    std::thread::current().name() == Some(BLOCKING_THREAD)
+}
+
+/// The name of `blocking_runtime`'s threads.
+const BLOCKING_THREAD: &str = "gitswitch-git";
 
 /// How long a repository's config read is reused: one page load's worth of
 /// commands, not long enough to matter when the person edits the config.
@@ -1533,7 +1610,7 @@ fn gitlink_cache() -> &'static ReadCache<GitlinkRead> {
     CACHE.get_or_init(Default::default)
 }
 
-fn lock<T>(cache: &'static ReadCache<T>) -> std::sync::MutexGuard<'static, std::collections::HashMap<ConfigKey, ConfigSlot<T>>> {
+fn lock<T>(cache: &'static ReadCache<T>) -> std::sync::MutexGuard<'static, std::collections::HashMap<CacheKey, ConfigSlot<T>>> {
     cache.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -1546,7 +1623,7 @@ where
     let cell = {
         let mut map = lock(cache);
         map.retain(|_, slot| slot.at.elapsed() < REPO_CONFIG_TTL);
-        map.entry(key).or_insert_with(|| ConfigSlot { at: std::time::Instant::now(), cell: Default::default() }).cell.clone()
+        map.entry((on_blocking_runtime(), key)).or_insert_with(|| ConfigSlot { at: std::time::Instant::now(), cell: Default::default() }).cell.clone()
     };
     cell.get_or_init(read).await.clone()
 }
@@ -1781,7 +1858,7 @@ fn forget_repo_config(repo: Option<&Path>) {
         match repo {
             // The folders inside it too: a write in a superproject reaches
             // its submodules (a download, an update).
-            Some(r) => map.retain(|(_, folder, _), _| !folder.as_deref().is_some_and(|f| f.starts_with(r))),
+            Some(r) => map.retain(|(_, (_, folder, _)), _| !folder.as_deref().is_some_and(|f| f.starts_with(r))),
             None => map.clear(),
         }
     }
@@ -1795,7 +1872,7 @@ fn forget_repo_config(repo: Option<&Path>) {
 /// each command is mostly waiting on its pipes.
 fn blocking_runtime() -> Result<&'static tokio::runtime::Runtime, AppError> {
     static RT: std::sync::OnceLock<Option<tokio::runtime::Runtime>> = std::sync::OnceLock::new();
-    RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("gitswitch-git").enable_all().build().ok())
+    RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name(BLOCKING_THREAD).enable_all().build().ok())
         .as_ref()
         .ok_or_else(|| AppError::Command("Failed to run git: no runtime to run it on".into()))
 }
@@ -2166,6 +2243,44 @@ mod tests {
         assert!(found.is_empty(), "git started outside git_exec::GitCmd (use GitCmd, `run_blocking` from code that is not async): {:?}", found);
     }
 
+    /// Every home and data folder comes from `paths`, where a debug build
+    /// under the suites follows their sandbox: a direct `dirs::` call anywhere
+    /// else (outside tests and comments) would reach the person's real
+    /// `~/.ssh`, profile store or app folders on Windows.
+    #[test]
+    fn every_folder_lookup_goes_through_paths() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![root.clone()];
+        let mut found = Vec::new();
+        let mut seen = 0;
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).expect("the sources").flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if p.extension().is_none_or(|x| x != "rs") {
+                    continue;
+                }
+                seen += 1;
+                let rel = p.strip_prefix(&root).unwrap_or(&p).to_path_buf();
+                if rel == std::path::Path::new("paths.rs") {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&p).expect("a source file");
+                for (n, line) in production_lines(&src) {
+                    let code = line.split("//").next().unwrap_or("");
+                    if code.contains("dirs::") {
+                        found.push(format!("{}:{}", rel.display(), n));
+                    }
+                }
+            }
+        }
+        assert!(seen > 20, "the sources were found: {}", seen);
+        assert!(found.is_empty(), "a folder looked up outside crate::paths (use paths::home_dir, data_dir, config_dir, local_data_dir, cache_dir, desktop_dir): {:?}", found);
+    }
+
     /// `run_blocking` is `run`: the hardened environment, the command log,
     /// and the clock that stops a command that never ends.
     #[test]
@@ -2229,6 +2344,42 @@ mod tests {
     async fn the_blocking_entry_point_works_inside_a_runtime() {
         let out = super::GitCmd::without_repo().arg("--version").run_blocking().expect("git runs");
         assert!(out.text().starts_with("git version"), "{}", out.text());
+    }
+
+    /// A check inside an action the person started runs as a write does: no
+    /// hook pin, no switched-off drivers, no optional-locks setting. The same
+    /// command on its own is still passive.
+    #[test]
+    fn an_explicit_check_runs_as_a_write_does() {
+        let c = super::GitCmd::at("r").explicit().args(["diff", "--quiet", "--"]);
+        assert_eq!(c.shape_of().class, super::Class::Write);
+        let (cmd, argv) = c.prepare();
+        assert!(!argv.iter().any(|a| a.contains("core.hooksPath") || a.contains("diff.submodule") || a == "--no-ext-diff"), "{:?}", argv);
+        assert!(!cmd.as_std().get_envs().any(|(k, v)| k == "GIT_OPTIONAL_LOCKS" && v.is_some()), "{:?}", argv);
+        assert_eq!(super::GitCmd::at("r").args(["diff", "--quiet", "--"]).shape_of().class, super::Class::Passive);
+    }
+
+    /// A cached read is kept per runtime: `run_blocking`'s own and the app's
+    /// never share one, so neither can wait on a read only the other would
+    /// move. The same key read on each runtime gets each runtime's own answer
+    /// (a cache of the test's own, which no other test clears).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_config_read_is_kept_per_runtime() {
+        static CACHE: std::sync::OnceLock<super::ReadCache<u32>> = std::sync::OnceLock::new();
+        let cache = CACHE.get_or_init(Default::default);
+        let key: super::ConfigKey = (None, Some(PathBuf::from("/one/folder")), Vec::new());
+
+        assert!(!super::on_blocking_runtime());
+        let here = super::cached_read(cache, key.clone(), || async { 1 }).await;
+        let k = key.clone();
+        let there = super::blocking_runtime().unwrap().spawn(async move { (super::on_blocking_runtime(), super::cached_read(cache, k, || async { 2 }).await) }).await.unwrap();
+        let again = super::cached_read(cache, key.clone(), || async { 3 }).await;
+
+        assert_eq!(here, 1);
+        assert_eq!(there, (true, 2), "run_blocking's runtime reads for itself");
+        assert_eq!(again, 1, "the app runtime keeps its own read");
+        let keys: Vec<bool> = super::lock(cache).keys().map(|(b, _)| *b).collect();
+        assert_eq!(keys.len(), 2, "one entry per runtime for the same folder: {:?}", keys);
     }
 
     /// A clock that has already run out stops the command every time, however
@@ -2476,6 +2627,15 @@ mod tests {
         write(&["stash", "push", "-m", "x"]);
         write(&["stash"]);
         write(&["stash", "drop"]);
+        // hash-object: stdin with no -w and no --path is hashed unfiltered
+        passive(&["hash-object", "-t", "tree", "--stdin"]);
+        write(&["hash-object", "-w", "--stdin"]);
+        write(&["hash-object", "f.txt"]);
+        write(&["hash-object", "--stdin", "--path=x"]);
+        write(&["hash-object", "--stdin", "--path", "x"]);
+        write(&["hash-object", "--stdin-paths"]);
+        write(&["hash-object", "-t", "blob", "f.txt"]);
+        write(&["hash-object", "--stdin", "--", "f.txt"]);
         // symbolic-ref: a name alone reads, a value or --delete writes
         passive(&["symbolic-ref", "HEAD"]);
         passive(&["symbolic-ref", "-q", "--short", "HEAD"]);
@@ -2584,6 +2744,37 @@ mod tests {
         }
         for a in [&["status", "--ignore-submodules=all"][..], &["status", "--ignore-submodules"], &["status", "--ignore-submodules=dirty"], &["diff", "--cached"], &["diff", "--staged", "--numstat"], &["diff", "--no-index", "--", "a", "b"], &["diff-index", "--cached", "HEAD"], &["diff-tree", "-r", "a", "b"], &["stash", "show", "-p"], &["log", "-1"], &["describe"], &["commit", "-m", "x"]] {
             assert!(!sh(a).recurse, "{:?} does not look inside submodules", a);
+        }
+        // A diff of two trees reads no work tree, the submodules' included:
+        // two revisions (or one range) before a `--`, and no option before it
+        // that could take the next word as its value.
+        for a in [
+            &["diff", "HEAD", "abc", "--"][..],
+            &["diff", "A...B", "--"],
+            &["diff", "A..B", "--", "x"],
+            &["diff", "--name-status", "-z", "--no-color", "--no-ext-diff", "s^1", "s", "--"],
+            &["diff", "--quiet", "--ignore-submodules=none", "a", "b", "--", "f"],
+            &["diff", "--no-renames", "--name-only", "-z", "--diff-filter=A", "HEAD", "t", "--"],
+            &["--literal-pathspecs", "diff", "--quiet", "a", "b", "--", "f"],
+            &["diff", "--end-of-options", "a", "b", "--"],
+        ] {
+            assert!(!sh(a).recurse, "{:?} is a diff of two trees", a);
+        }
+        // Unsure, so still checked: one revision, no `--` (a second word may
+        // be a path), a path after the `--`, an option that takes the next
+        // word, or `--submodule=diff`, which reads inside the submodule.
+        for a in [
+            &["diff", "HEAD", "--"][..],
+            &["diff", "--"],
+            &["diff", "HEAD", "sub"],
+            &["diff", "A..B"],
+            &["diff", "--", "a", "b"],
+            &["diff", "HEAD", "--", "A..B"],
+            &["diff", "--diff-filter", "A", "HEAD", "--"],
+            &["diff", "-S", "x", "HEAD", "--"],
+            &["diff", "--submodule=diff", "A", "B", "--"],
+        ] {
+            assert!(sh(a).recurse, "{:?} may look inside submodules", a);
         }
         // The hook pin, but not where the app asks where hooks live.
         assert!(sh(&["status"]).hooks_pin);

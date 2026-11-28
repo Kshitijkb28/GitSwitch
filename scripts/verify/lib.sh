@@ -49,6 +49,9 @@ verify_init() {
   # The XDG config folder inside the sandbox too: git reads
   # $XDG_CONFIG_HOME/git/config, and Linux keeps start-up entries under it.
   export XDG_CONFIG_HOME="$HOME/.config"
+  # And the data and cache folders, which the app's data folder and the
+  # uninstall list follow on Linux.
+  export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
   # Starting at sign-in (the Net speed tab): a suite's entry goes to a test
   # key (Windows) or a folder in the sandbox, never the real one. The debug
   # build honours these; a test build without them has nowhere to write.
@@ -91,6 +94,31 @@ for l in sys.stdin:
     if d.get('profile',{}).get('test') and d.get('executable') and d.get('target',{}).get('name')=='gitswitch_lib': print(d['executable'])
 " | tail -1)"
   [ -n "$BIN" ] || { echo "could not build the test binary (is src-tauri/src/probe.rs registered in lib.rs?):"; tail -n 30 "$build_log"; exit 1; }
+  verify_sandboxed
+}
+
+# verify_sandboxed: stops the suite (a FAIL, exit 1) unless every home and data
+# folder the app would use lies inside the sandbox, so no suite can reach the
+# person's real ~/.ssh, profile store, app folders or keychain.
+verify_sandboxed() {
+  local out bad
+  out="$(probe sandbox_paths "")"
+  bad="$(printf '%s' "$out" | SANDBOX="$SB" "$PY" -c '
+import json, os, sys
+def real(p): return os.path.normcase(os.path.realpath(p))
+sb = real(os.environ["SANDBOX"])
+try: rows = json.load(sys.stdin)
+except Exception: rows = None
+if not isinstance(rows, list): print("the probe gave no list of folders"); sys.exit()
+for r in rows:
+    p = r.get("path")
+    if p and not (real(p) == sb or real(p).startswith(sb + os.sep)): print("%s: %s" % (r.get("what"), p))
+')"
+  if [ -n "$bad" ]; then
+    echo "FAIL the app would reach folders outside this suite's sandbox ($SB), so the suite stops:"
+    printf '%s\n' "$bad" | sed 's/^/  /'
+    exit 1
+  fi
 }
 
 # pinvoke <tauri command> <json args as the UI sends them> -> what the command returned
