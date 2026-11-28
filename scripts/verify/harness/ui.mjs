@@ -1224,7 +1224,7 @@ async function openPortsPage(browser, server, opts = {}) {
           case "ports_kill":
             return cfg.killResult ?? { pid: args.pid, ended: true, how: "term", group: true, message: `Stopped ${args.name} (pid ${args.pid}).` };
           case "ports_container_stop":
-            return { stopped: [args.id], message: "Stopped carpool-proxy-1." };
+            return { stopped: [args.id], message: "Stopped webshop-proxy-1." };
           default:
             return null;
         }
@@ -1239,7 +1239,7 @@ async function openPortsPage(browser, server, opts = {}) {
 const PORT_ROWS = [
   { key: "tcp:18789:725", proto: "tcp", port: 18789, addresses: ["127.0.0.1", "::1"], scope: "loopback", pid: 725, name: "node", exe: "/opt/homebrew/bin/node", cwd: "/Users/me/Documents/Acme/gitswitch", started_at: "2026-10-11T01:00:00+05:30", user: "me", ours: true, workspace: "abc12345", clone: { path: "/Users/me/Documents/Acme/gitswitch", name: "gitswitch", profile_name: "Kirmada" }, container: null, killable: true, why_not: null },
   { key: "tcp:27017:720", proto: "tcp", port: 27017, addresses: ["127.0.0.1", "::1"], scope: "loopback", pid: 720, name: "mongod", exe: "/opt/homebrew/bin/mongod", cwd: "/opt/homebrew", started_at: "2026-10-11T00:13:40+05:30", user: "me", ours: false, workspace: null, clone: null, container: null, killable: true, why_not: null },
-  { key: "tcp:8080:2842", proto: "tcp", port: 8080, addresses: ["*"], scope: "all", pid: 2842, name: "com.docker.backend", exe: null, cwd: null, started_at: null, user: "me", ours: false, workspace: null, clone: null, container: { id: "f50b929f94ba", name: "carpool-proxy-1", project: "carpool", service: "proxy", working_dir: "/Users/me/x", container_port: 80 }, killable: false, why_not: "Published by Docker — stop the container instead." },
+  { key: "tcp:8080:2842", proto: "tcp", port: 8080, addresses: ["*"], scope: "all", pid: 2842, name: "com.docker.backend", exe: null, cwd: null, started_at: null, user: "me", ours: false, workspace: null, clone: null, container: { id: "f50b929f94ba", name: "webshop-proxy-1", project: "webshop", service: "proxy", working_dir: "/Users/me/x", container_port: 80 }, killable: false, why_not: "Published by Docker — stop the container instead." },
   { key: "tcp:8021:1", proto: "tcp", port: 8021, addresses: ["127.0.0.1", "::1"], scope: "loopback", pid: 1, name: "launchd", exe: "/sbin/launchd", cwd: null, started_at: null, user: "root", ours: false, workspace: null, clone: null, container: null, killable: false, why_not: "Owned by root — needs an administrator: stop it from Terminal with sudo kill 1." },
   { key: "tcp:5000:999", proto: "tcp", port: 5000, addresses: ["*"], scope: "all", pid: 999, name: "python3", exe: "/usr/bin/python3", cwd: "/Users/me/Documents/releaseengineeringautomationandplatforminfrastructureteamnotifications/workspace/apps/web/server", started_at: null, user: "me", ours: false, workspace: null, clone: null, container: null, killable: true, why_not: null },
 ];
@@ -1663,7 +1663,7 @@ try {
     }, label);
   {
     // The block reaches into the submodules, and says so; one left out is named, with Repair.
-    const full = { mode: "guardrail", submodules: [{ path: "trinity", blocked: true, locked: false, needs_repair: false, covered: true }, { path: "staging", blocked: true, locked: false, needs_repair: false, covered: true }], uncovered: [], needs_repair: false, summary: "Covers this repository and 2 submodules." };
+    const full = { mode: "guardrail", submodules: [{ path: "trident", blocked: true, locked: false, needs_repair: false, covered: true }, { path: "staging", blocked: true, locked: false, needs_repair: false, covered: true }], uncovered: [], needs_repair: false, summary: "Covers this repository and 2 submodules." };
     const page = await open(SCENARIOS.blocked, { pushCoverage: full });
     await page.waitForFunction(() => document.body.innerText.includes("Covers this repository"), { timeout: 4000 }).catch(() => null);
     ok("a blocked superproject says the block covers its submodules", (await text(page)).includes("Covers this repository and 2 submodules."));
@@ -1814,7 +1814,7 @@ try {
     // still locked: "Allowed" unlocks that submodule, so it asks first and
     // names it — the administrator prompt must never arrive unannounced.
     const cov = { mode: "guardrail", submodules: [
-      { path: "trinity", blocked: true, locked: true, needs_repair: false, covered: true, why: "", by_superproject: true },
+      { path: "trident", blocked: true, locked: true, needs_repair: false, covered: true, why: "", by_superproject: true },
       { path: "staging", blocked: true, locked: true, needs_repair: false, covered: true, why: "", by_superproject: false },
     ], uncovered: [], needs_repair: false, summary: "Covers this repository and 2 submodules." };
     const page = await open(SCENARIOS.blocked, { pushCoverage: cov });
@@ -1823,7 +1823,7 @@ try {
     await sleep(200);
     const s = await text(page);
     ok("Allowed on a repository whose lock reached a submodule asks first, naming that submodule and the prompt",
-      s.includes("also unlocks the submodules this repository's lock reached (trinity)") && !s.includes("(trinity, staging)") && (await button(page, "Unlock (administrator prompt)")) !== null,
+      s.includes("also unlocks the submodules this repository's lock reached (trident)") && !s.includes("(trident, staging)") && (await button(page, "Unlock (administrator prompt)")) !== null,
       s.slice(s.indexOf("Allowing pushes again"), s.indexOf("Allowing pushes again") + 220));
     ok("  and nothing has run yet", !(await page.evaluate(() => window.__CALLS__.some((c) => c.cmd === "changes_set_push_mode"))));
     await page.close();
@@ -2910,9 +2910,9 @@ try {
       label?.parentElement.querySelector("button")?.click();
       return !!label;
     });
-    await page.waitForFunction(() => [...document.querySelectorAll(".absolute.z-50 button")].some((b) => b.innerText.trim().startsWith("argos")), { timeout: 2000 }).catch(() => null);
+    await page.waitForFunction(() => [...document.querySelectorAll(".absolute.z-50 button")].some((b) => b.innerText.trim().startsWith("atlas")), { timeout: 2000 }).catch(() => null);
     const chose = await page.evaluate(() => {
-      const b = [...document.querySelectorAll(".absolute.z-50 button")].find((x) => x.innerText.trim().startsWith("argos"));
+      const b = [...document.querySelectorAll(".absolute.z-50 button")].find((x) => x.innerText.trim().startsWith("atlas"));
       b?.click();
       return !!b;
     });
@@ -2928,7 +2928,7 @@ try {
     await (await button(page, "Publish branch"))?.click();
     await createReady(page, 4000);
     const named = await page.$eval('input[aria-label="Repository name"]', (el) => el.value).catch(() => null);
-    ok("  opened again, it is the new folder's: named argos", named === "argos", String(named));
+    ok("  opened again, it is the new folder's: named atlas", named === "atlas", String(named));
     await page.close();
   }
   {
@@ -3418,7 +3418,7 @@ try {
     ok("recorded and checked-out commits are both shown", s.includes("dceaf0b") && s.includes("d9b93c5"));
     ok("gitlinks with no address in .gitmodules are not called missing — no clone can download them", !s.includes("not downloaded yet") && s.includes("27 other submodule entries have no address in .gitmodules"));
     ok("  and it says git cannot fetch them", s.includes("fetch them"));
-    await clickInRow(page, "trinity", { text: "Show what changed" });
+    await clickInRow(page, "trident", { text: "Show what changed" });
     await sleep(300);
     const s2 = await text(page);
     // Chrome's innerText applies CSS text-transform; that heading is uppercased.
@@ -3428,25 +3428,25 @@ try {
   }
   {
     // A push refused for a submodule commit no remote has: one button pushes that submodule first and then this repository; another pushes anyway.
-    const message = "trinity records d9b93c5, a commit none of trinity's remotes has yet — anyone fetching this push could not check it out. Push trinity first, or push anyway.";
+    const message = "trident records d9b93c5, a commit none of trident's remotes has yet — anyone fetching this push could not check it out. Push trident first, or push anyway.";
     const refusal = {
       ok: false,
       headline: message,
       detail: "",
       refusal: { code: "submodules-unpushed", message },
-      unpushed_submodules: [{ path: "trinity", recorded: "d9b93c5".padEnd(40, "0"), recorded_short: "d9b93c5", state: "not-on-remote", branch: "main" }],
+      unpushed_submodules: [{ path: "trident", recorded: "d9b93c5".padEnd(40, "0"), recorded_short: "d9b93c5", state: "not-on-remote", branch: "main" }],
     };
     const page = await open(SCENARIOS.submodules, { submodules: SUBMODULES, subInner: SUB_INNER, pushResult: refusal });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules"), { timeout: 4000 });
     await (await button(page, "Push")).click();
-    await page.waitForFunction(() => document.body.innerText.includes("Push trinity first"), { timeout: 4000 });
+    await page.waitForFunction(() => document.body.innerText.includes("Push trident first"), { timeout: 4000 });
     const s = await text(page);
-    ok("a push refused for a submodule commit no remote has names the submodule and offers to push it first", s.includes("none of trinity's remotes has yet") && s.includes("Push trinity first"));
+    ok("a push refused for a submodule commit no remote has names the submodule and offers to push it first", s.includes("none of trident's remotes has yet") && s.includes("Push trident first"));
     ok("  and offers to push anyway", s.includes("Push anyway"));
-    await (await button(page, "Push trinity first")).click();
+    await (await button(page, "Push trident first")).click();
     await page.waitForFunction(() => window.__CALLS__.filter((c) => c.cmd === "changes_push").length >= 3, { timeout: 4000 });
     const pushes = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_push").map((c) => c.args));
-    ok("  Push trinity first pushes the submodule, then this repository", pushes.length >= 3 && pushes[1].repoPath === "/repos/gitswitch/trinity" && pushes[2].repoPath === "/repos/gitswitch" && pushes[2].allowUnpushedSubmodules === false, JSON.stringify(pushes));
+    ok("  Push trident first pushes the submodule, then this repository", pushes.length >= 3 && pushes[1].repoPath === "/repos/gitswitch/trident" && pushes[2].repoPath === "/repos/gitswitch" && pushes[2].allowUnpushedSubmodules === false, JSON.stringify(pushes));
     await page.waitForFunction(() => document.body.innerText.includes("Push anyway"), { timeout: 4000 });
     await (await button(page, "Push anyway")).click();
     await page.waitForFunction((n) => window.__CALLS__.filter((c) => c.cmd === "changes_push").length > n, { timeout: 4000 }, pushes.length);
@@ -3456,39 +3456,39 @@ try {
   }
   {
     // The submodule's own refusal, chained from here, is shown as the submodule's: named, and without the repository's remedies.
-    const message = "trinity records d9b93c5, which none of trinity's remote-tracking branches has — as far as this checkout knows. Anyone fetching this push could not check it out. Push trinity first (or fetch it, if that commit was pushed from elsewhere), or push anyway.";
-    const refusal = { ok: false, headline: message, detail: "", refusal: { code: "submodules-unpushed", message }, unpushed_submodules: [{ path: "trinity", recorded: "d9b93c5".padEnd(40, "0"), recorded_short: "d9b93c5", state: "not-on-remote", branch: "fix" }] };
+    const message = "trident records d9b93c5, which none of trident's remote-tracking branches has — as far as this checkout knows. Anyone fetching this push could not check it out. Push trident first (or fetch it, if that commit was pushed from elsewhere), or push anyway.";
+    const refusal = { ok: false, headline: message, detail: "", refusal: { code: "submodules-unpushed", message }, unpushed_submodules: [{ path: "trident", recorded: "d9b93c5".padEnd(40, "0"), recorded_short: "d9b93c5", state: "not-on-remote", branch: "fix" }] };
     const subRefusal = { ok: false, headline: "This branch tracks `origin/main`, which has another name. Publish it as `origin/fix` instead.", detail: "", refusal: { code: "upstream-name-differs", message: "This branch tracks `origin/main`, which has another name. Publish it as `origin/fix` instead." } };
     const page = await open(SCENARIOS.submodules, { submodules: SUBMODULES, subInner: SUB_INNER, pushResult: refusal, subPushResult: subRefusal });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules"), { timeout: 4000 });
     await (await button(page, "Push")).click();
-    await page.waitForFunction(() => document.body.innerText.includes("Push trinity first"), { timeout: 4000 }).catch(() => null);
-    await (await button(page, "Push trinity first"))?.click();
-    await page.waitForFunction(() => document.body.innerText.includes("trinity: This branch tracks"), { timeout: 4000 }).catch(() => null);
+    await page.waitForFunction(() => document.body.innerText.includes("Push trident first"), { timeout: 4000 }).catch(() => null);
+    await (await button(page, "Push trident first"))?.click();
+    await page.waitForFunction(() => document.body.innerText.includes("trident: This branch tracks"), { timeout: 4000 }).catch(() => null);
     const s = await text(page);
-    ok("a chained submodule push that is refused is shown as the submodule's, by name", s.includes("trinity: This branch tracks `origin/main`"));
+    ok("a chained submodule push that is refused is shown as the submodule's, by name", s.includes("trident: This branch tracks `origin/main`"));
     ok("  and the repository's own remedy for that code is not offered for it", (await button(page, "Publish as")) === null, JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter((t) => t.startsWith("Publish")))));
     await page.close();
   }
   {
     // A detached submodule cannot push: the refusal offers to start a branch in it instead, and the card opens that row's form.
-    const message = "trinity records d9b93c5, which none of trinity's remote-tracking branches has — as far as this checkout knows. Anyone fetching this push could not check it out. Push trinity first (it is detached — start a branch there first), or push anyway.";
-    const refusal = { ok: false, headline: message, detail: "", refusal: { code: "submodules-unpushed", message }, unpushed_submodules: [{ path: "trinity", recorded: "d9b93c5".padEnd(40, "0"), recorded_short: "d9b93c5", state: "not-on-remote", branch: null }] };
-    const detached = sub({ path: "trinity", name: "trinity", own_branch: null, own_upstream: null, own_unpushed: 1, recorded_on_remote: false, summary: "up to date with what this repo records; detached" });
+    const message = "trident records d9b93c5, which none of trident's remote-tracking branches has — as far as this checkout knows. Anyone fetching this push could not check it out. Push trident first (it is detached — start a branch there first), or push anyway.";
+    const refusal = { ok: false, headline: message, detail: "", refusal: { code: "submodules-unpushed", message }, unpushed_submodules: [{ path: "trident", recorded: "d9b93c5".padEnd(40, "0"), recorded_short: "d9b93c5", state: "not-on-remote", branch: null }] };
+    const detached = sub({ path: "trident", name: "trident", own_branch: null, own_upstream: null, own_unpushed: 1, recorded_on_remote: false, summary: "up to date with what this repo records; detached" });
     const page = await open(SCENARIOS.submodules, { submodules: [detached], subInner: SUB_INNER, pushResult: refusal });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules"), { timeout: 4000 });
     await (await button(page, "Push")).click();
-    await page.waitForFunction(() => document.body.innerText.includes("Start a branch in trinity first"), { timeout: 4000 }).catch(() => null);
-    ok("for a detached submodule the refusal offers a branch there, not a push from it", (await button(page, "Start a branch in trinity first")) !== null && (await button(page, "Push trinity first")) === null);
-    await (await button(page, "Start a branch in trinity first"))?.click();
-    await page.waitForSelector('input[aria-label="Branch name for trinity"]', { timeout: 4000 }).catch(() => null);
-    ok("  which opens that submodule's branch form on the card", (await page.$('input[aria-label="Branch name for trinity"]')) !== null);
+    await page.waitForFunction(() => document.body.innerText.includes("Start a branch in trident first"), { timeout: 4000 }).catch(() => null);
+    ok("for a detached submodule the refusal offers a branch there, not a push from it", (await button(page, "Start a branch in trident first")) !== null && (await button(page, "Push trident first")) === null);
+    await (await button(page, "Start a branch in trident first"))?.click();
+    await page.waitForSelector('input[aria-label="Branch name for trident"]', { timeout: 4000 }).catch(() => null);
+    ok("  which opens that submodule's branch form on the card", (await page.$('input[aria-label="Branch name for trident"]')) !== null);
     await page.close();
   }
   {
     // A detached submodule offers a branch at its checkout, named by the person; a recorded commit no remote has is marked on the row.
-    const detached = sub({ path: "trinity", name: "trinity", own_branch: null, own_upstream: null, own_unpushed: 2, recorded_on_remote: false, summary: "up to date with what this repo records; detached" });
-    // The switch leaves a submodule nested in trinity elsewhere: the result is trinity's.
+    const detached = sub({ path: "trident", name: "trident", own_branch: null, own_upstream: null, own_unpushed: 2, recorded_on_remote: false, summary: "up to date with what this repo records; detached" });
+    // The switch leaves a submodule nested in trident elsewhere: the result is trident's.
     const createBranchTree = { ...TREE_RESET_OUTCOME, op: "create-branch", dropped: [], dropped_total: 0, backup: null, stash: null, recovery: null, submodule_mismatch: ["inner"] };
     const page = await open(SCENARIOS.submodules, { submodules: [detached], subInner: SUB_INNER, createBranchTree });
     await page.waitForFunction(() => document.body.innerText.includes("Start a branch here"), { timeout: 4000 });
@@ -3496,17 +3496,17 @@ try {
     ok("a detached submodule's row offers Start a branch here", s.includes("Start a branch here"));
     ok("  and a recorded commit no remote has is marked on the row", s.includes("recorded commit not pushed"));
     await (await button(page, "Start a branch here")).click();
-    await page.waitForSelector('input[aria-label="Branch name for trinity"]', { timeout: 4000 });
-    await page.type('input[aria-label="Branch name for trinity"]', "fix/pointer");
+    await page.waitForSelector('input[aria-label="Branch name for trident"]', { timeout: 4000 });
+    await page.type('input[aria-label="Branch name for trident"]', "fix/pointer");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_create_branch"), { timeout: 4000 });
     const call = await page.evaluate(() => window.__CALLS__.find((c) => c.cmd === "changes_create_branch").args);
-    ok("  Enter creates the branch at the submodule's checkout and switches to it", call.repoPath === "/repos/gitswitch/trinity" && call.name === "fix/pointer" && call.from === null && call.switchTo === true, JSON.stringify(call));
+    ok("  Enter creates the branch at the submodule's checkout and switches to it", call.repoPath === "/repos/gitswitch/trident" && call.name === "fix/pointer" && call.from === null && call.switchTo === true, JSON.stringify(call));
     await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Align submodules"), { timeout: 4000 }).catch(() => null);
     await (await button(page, "Align submodules"))?.click();
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_submodule_align"), { timeout: 4000 }).catch(() => null);
     const al = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodule_align").at(-1)?.args ?? null);
-    ok("  a submodule left elsewhere inside it is aligned there, not in the page's repository", al?.repoPath === "/repos/gitswitch/trinity" && JSON.stringify(al?.paths) === '["inner"]', JSON.stringify(al));
+    ok("  a submodule left elsewhere inside it is aligned there, not in the page's repository", al?.repoPath === "/repos/gitswitch/trident" && JSON.stringify(al?.paths) === '["inner"]', JSON.stringify(al));
     await page.close();
   }
   {
@@ -3564,7 +3564,7 @@ try {
     const before = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodules").map((c) => c.args.repoPath));
     ok("  at the repository it reads the repository's submodules", before.length > 0 && before.every((p) => p === "/repos/gitswitch"), JSON.stringify(before));
     const inside = await page.evaluate(() => {
-      const row = [...document.querySelectorAll("tr")].find((r) => r.innerText.includes("trinity"));
+      const row = [...document.querySelectorAll("tr")].find((r) => r.innerText.includes("trident"));
       const b = row && [...row.querySelectorAll("button")].find((x) => x.innerText.trim() === "Work inside");
       if (!b) return false;
       b.click();
@@ -3573,9 +3573,9 @@ try {
     ok("  Work inside scopes the page to the submodule", inside);
     await page.waitForFunction(() => document.body.innerText.includes("Changes"), { timeout: 4000 }).catch(() => null);
     ok("  and the Submodules tab opens again there", await tab("Submodules"));
-    await page.waitForFunction(() => document.body.innerText.includes("Submodules of trinity"), { timeout: 4000 }).catch(() => null);
+    await page.waitForFunction(() => document.body.innerText.includes("Submodules of trident"), { timeout: 4000 }).catch(() => null);
     const scoped = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodules").map((c) => c.args.repoPath).at(-1));
-    ok("  where it reads the submodule's own submodules and says whose they are", scoped === "/repos/gitswitch/trinity", JSON.stringify(scoped));
+    ok("  where it reads the submodule's own submodules and says whose they are", scoped === "/repos/gitswitch/trident", JSON.stringify(scoped));
     await page.close();
   }
   {
@@ -3588,17 +3588,17 @@ try {
         const row = [...document.querySelectorAll("li")].find((r) => r.innerText.includes(p));
         return row ? [...row.querySelectorAll("button")].map((b) => b.innerText.trim()) : null;
       }, path);
-    ok("the card's row for a submodule ahead of the record offers Record this pointer", (await rowButtons("trinity"))?.includes("Record this pointer") === true, JSON.stringify(await rowButtons("trinity")));
+    ok("the card's row for a submodule ahead of the record offers Record this pointer", (await rowButtons("trident"))?.includes("Record this pointer") === true, JSON.stringify(await rowButtons("trident")));
     ok("  one behind it offers Update to, not Record", (await rowButtons("lagging"))?.includes("Update to dceaf0b") === true && !(await rowButtons("lagging"))?.includes("Record this pointer"), JSON.stringify(await rowButtons("lagging")));
     ok("  one at the record offers neither", !(await rowButtons("delivery"))?.some((b) => b.startsWith("Update to") || b === "Record this pointer"), JSON.stringify(await rowButtons("delivery")));
     const subReads = () => page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodules").length);
     const readsBefore = await subReads();
-    ok("Record this pointer on trinity", await clickInRow(page, "trinity", { text: "Record this pointer" }));
+    ok("Record this pointer on trident", await clickInRow(page, "trident", { text: "Record this pointer" }));
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_record_pointers"), { timeout: 4000 });
     const rec = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_record_pointers").at(-1).args);
-    ok("  records that one path, in the repository", rec.repoPath === "/repos/gitswitch" && JSON.stringify(rec.paths) === '["trinity"]', JSON.stringify(rec));
+    ok("  records that one path, in the repository", rec.repoPath === "/repos/gitswitch" && JSON.stringify(rec.paths) === '["trident"]', JSON.stringify(rec));
     await page.waitForFunction(() => document.body.innerText.includes("Recorded 1 submodule pointer(s)."), { timeout: 4000 });
-    ok("  the result card shows the commit it made, by its message", (await text(page)).includes("Record submodule pointers: trinity"));
+    ok("  the result card shows the commit it made, by its message", (await text(page)).includes("Record submodule pointers: trident"));
     await page.waitForFunction((n) => window.__CALLS__.filter((c) => c.cmd === "changes_submodules").length > n, { timeout: 4000 }, readsBefore);
     ok("  and the card re-reads", (await subReads()) > readsBefore, `${readsBefore} → ${await subReads()}`);
     await page.close();
@@ -3624,13 +3624,13 @@ try {
         const row = [...document.querySelectorAll("li")].find((r) => r.innerText.includes(p));
         return row ? [...row.querySelectorAll("button")].map((b) => b.innerText.trim()) : null;
       }, path);
-    ok("the card's row ahead of the record also offers Check out <recorded>", (await rowButtons("trinity"))?.includes("Check out dceaf0b") === true, JSON.stringify(await rowButtons("trinity")));
+    ok("the card's row ahead of the record also offers Check out <recorded>", (await rowButtons("trident"))?.includes("Check out dceaf0b") === true, JSON.stringify(await rowButtons("trident")));
     ok("  one behind it offers Update to instead", !(await rowButtons("lagging"))?.some((b) => b.startsWith("Check out")), JSON.stringify(await rowButtons("lagging")));
     ok("  one at the record offers neither", !(await rowButtons("delivery"))?.some((b) => b.startsWith("Check out")), JSON.stringify(await rowButtons("delivery")));
-    ok("Check out on trinity", await clickInRow(page, "trinity", { text: "Check out dceaf0b" }));
+    ok("Check out on trident", await clickInRow(page, "trident", { text: "Check out dceaf0b" }));
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_submodule_align"), { timeout: 4000 }).catch(() => null);
     const al = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodule_align").at(-1)?.args ?? null);
-    ok("  checks out that one path, in the repository", al?.repoPath === "/repos/gitswitch" && JSON.stringify(al?.paths) === '["trinity"]', JSON.stringify(al));
+    ok("  checks out that one path, in the repository", al?.repoPath === "/repos/gitswitch" && JSON.stringify(al?.paths) === '["trident"]', JSON.stringify(al));
     await page.close();
   }
   {
@@ -3686,12 +3686,12 @@ try {
       );
     const scope = () => page.evaluate(() => JSON.parse(localStorage.getItem("gitswitch:repo.sub") ?? '""'));
     ok("every row shows the submodule's own branch and upstream", (await text(page)).includes("main → origin/main"));
-    const trinity = await rowButtons("trinity");
-    ok("a submodule behind its own upstream offers Pull inside with the count", trinity?.includes("Pull inside (11)") === true, JSON.stringify(trinity));
-    ok("  but not Update to: its checkout is ahead of the record", !trinity?.some((b) => b.startsWith("Update to")));
-    ok("  nor Rebase onto: its branch already follows origin/main", !trinity?.some((b) => b.startsWith("Rebase onto")), JSON.stringify(trinity));
-    ok("  so it offers Record this pointer instead", trinity?.includes("Record this pointer") === true, JSON.stringify(trinity));
-    ok("  and Check out <recorded>, the way back to what the repository records", trinity?.includes("Check out dceaf0b") === true, JSON.stringify(trinity));
+    const trident = await rowButtons("trident");
+    ok("a submodule behind its own upstream offers Pull inside with the count", trident?.includes("Pull inside (11)") === true, JSON.stringify(trident));
+    ok("  but not Update to: its checkout is ahead of the record", !trident?.some((b) => b.startsWith("Update to")));
+    ok("  nor Rebase onto: its branch already follows origin/main", !trident?.some((b) => b.startsWith("Rebase onto")), JSON.stringify(trident));
+    ok("  so it offers Record this pointer instead", trident?.includes("Record this pointer") === true, JSON.stringify(trident));
+    ok("  and Check out <recorded>, the way back to what the repository records", trident?.includes("Check out dceaf0b") === true, JSON.stringify(trident));
     const lag = await rowButtons("lagging");
     ok("a submodule behind the record offers Update to <recorded>", lag?.includes("Update to dceaf0b") === true, JSON.stringify(lag));
     ok("  and not Record this pointer: there is nothing ahead to record", !lag?.includes("Record this pointer"), JSON.stringify(lag));
@@ -3699,21 +3699,21 @@ try {
     ok("a submodule at the recorded commit offers neither", !delivery?.some((b) => b.startsWith("Update to") || b === "Record this pointer"), JSON.stringify(delivery));
     const subReads = () => page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodules").length);
     const readsBefore = await subReads();
-    ok("Record this pointer on trinity", await clickInTr("trinity", "Record this pointer"));
+    ok("Record this pointer on trident", await clickInTr("trident", "Record this pointer"));
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_record_pointers"), { timeout: 4000 });
     const rec = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_record_pointers").at(-1).args);
-    ok("  records that one path, in the repository (never inside the submodule)", rec.repoPath === "/repos/gitswitch" && JSON.stringify(rec.paths) === '["trinity"]', JSON.stringify(rec));
+    ok("  records that one path, in the repository (never inside the submodule)", rec.repoPath === "/repos/gitswitch" && JSON.stringify(rec.paths) === '["trident"]', JSON.stringify(rec));
     await page.waitForFunction((n) => window.__CALLS__.filter((c) => c.cmd === "changes_submodules").length > n, { timeout: 4000 }, readsBefore);
     ok("  then the table re-reads", (await subReads()) > readsBefore, `${readsBefore} → ${await subReads()}`);
     await page.evaluate(() => [...document.querySelectorAll('a[role="tab"]')].find((a) => a.innerText.trim().startsWith("Changes")).click());
     await page.waitForFunction(() => document.body.innerText.includes("Recorded 1 submodule pointer(s)."), { timeout: 4000 });
-    ok("  and the result card on Changes shows the commit it made, by its message", (await text(page)).includes("Record submodule pointers: trinity"));
+    ok("  and the result card on Changes shows the commit it made, by its message", (await text(page)).includes("Record submodule pointers: trident"));
     await page.evaluate(() => [...document.querySelectorAll('a[role="tab"]')].find((a) => a.innerText.trim().startsWith("Submodules")).click());
     await page.waitForFunction(() => document.body.innerText.includes("populated"), { timeout: 4000 });
-    ok("Pull inside on trinity", await clickInTr("trinity", "Pull inside"));
+    ok("Pull inside on trident", await clickInTr("trident", "Pull inside"));
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_pull"), { timeout: 4000 });
     const pull = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_pull").at(-1).args);
-    ok("  pulls inside the submodule, on its own branch", pull.repoPath === "/repos/gitswitch/trinity", JSON.stringify(pull));
+    ok("  pulls inside the submodule, on its own branch", pull.repoPath === "/repos/gitswitch/trident", JSON.stringify(pull));
     ok("  with the page's LFS option — the parent's own use of LFS does not decide it", pull.withLfs === true, JSON.stringify(pull));
     ok("  and the scope stays the repository", (await scope()) === "");
     ok("Update to on lagging", await clickInTr("lagging", "Update to"));
@@ -3722,14 +3722,14 @@ try {
     ok("  asks for that one path only, in the repository", upd.repoPath === "/repos/gitswitch" && JSON.stringify(upd.paths) === '["lagging"]', JSON.stringify(upd));
     // The row's buttons are disabled while the update above settles.
     await page.waitForFunction(() => {
-      const row = [...document.querySelectorAll("tr")].find((r) => r.innerText.includes("trinity"));
+      const row = [...document.querySelectorAll("tr")].find((r) => r.innerText.includes("trident"));
       const b = row && [...row.querySelectorAll("button")].find((x) => x.innerText.trim() === "Check out dceaf0b");
       return !!b && !b.disabled;
     }, { timeout: 4000 }).catch(() => null);
-    ok("Check out on trinity", await clickInTr("trinity", "Check out dceaf0b"));
+    ok("Check out on trident", await clickInTr("trident", "Check out dceaf0b"));
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_submodule_align"), { timeout: 4000 }).catch(() => null);
     const al = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodule_align").at(-1)?.args ?? null);
-    ok("  checks out that one path, in the repository (never inside the submodule)", al?.repoPath === "/repos/gitswitch" && JSON.stringify(al?.paths) === '["trinity"]', JSON.stringify(al));
+    ok("  checks out that one path, in the repository (never inside the submodule)", al?.repoPath === "/repos/gitswitch" && JSON.stringify(al?.paths) === '["trident"]', JSON.stringify(al));
     await page.waitForFunction(() => ![...document.querySelectorAll("button")].some((b) => b.disabled && b.innerText.trim() === "Work inside"), { timeout: 4000 }).catch(() => null);
     ok("Work inside on delivery", await clickInTr("delivery", "Work inside"));
     await sleep(400);
@@ -3760,7 +3760,7 @@ try {
   {
     const many = Array.from({ length: 30 }, (_, i) => ({
       path: `/repos/bulk-${i}`,
-      name: i === 7 ? "argos-staging" : `project-${i}`,
+      name: i === 7 ? "atlas-staging" : `project-${i}`,
       profile_id: "p1",
       profile_name: "Kirmada",
       profile_email: "me@personal.test",
@@ -3788,7 +3788,7 @@ try {
     });
     await sleep(200);
     const after = await page.evaluate(() => ({
-      staging: [...document.querySelectorAll("button")].some((b) => b.innerText.includes("argos-staging")),
+      staging: [...document.querySelectorAll("button")].some((b) => b.innerText.includes("atlas-staging")),
       others: [...document.querySelectorAll("button")].filter((b) => b.innerText.includes("project-")).length,
       typed: document.querySelector('input[aria-label="Search repositories"]').value,
     }));
@@ -3801,7 +3801,7 @@ try {
       i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     await sleep(250);
-    const chosen = await page.evaluate(() => document.body.innerText.includes("argos-staging"));
+    const chosen = await page.evaluate(() => document.body.innerText.includes("atlas-staging"));
     ok("  and Enter chooses it", chosen);
     ok("  the list closes behind it", !(await page.evaluate(() => !!document.querySelector('input[aria-label="Search repositories"]'))));
     await page.close();
@@ -4278,10 +4278,10 @@ try {
     {
       const page = await open(SCENARIOS.clean);
       await page.waitForFunction(() => document.body.innerText.includes("Changes"), { timeout: 4000 });
-      ok("(the page picks argos)", await pickOnPage(page, "argos"));
+      ok("(the page picks atlas)", await pickOnPage(page, "atlas"));
       await sidebarTerminal(page);
       await waitOpens(page, 1);
-      ok("a repository picked on the page is where the sidebar's Terminal opens the shell", (await opens(page)).at(-1) === "/repos/argos", JSON.stringify(await opens(page)));
+      ok("a repository picked on the page is where the sidebar's Terminal opens the shell", (await opens(page)).at(-1) === "/repos/atlas", JSON.stringify(await opens(page)));
       await ctrlBacktick(page);
       ok("(the page picks gitswitch again)", await pickOnPage(page, "gitswitch"));
       await ctrlBacktick(page);
@@ -4315,9 +4315,9 @@ try {
     {
       // A shell that could not start says so on a line of its own, not over
       // the prompt, and the message goes once a shell starts elsewhere.
-      const page = await open(SCENARIOS.clean, { terminalFails: ["/repos/argos"] });
+      const page = await open(SCENARIOS.clean, { terminalFails: ["/repos/atlas"] });
       await page.waitForFunction(() => document.body.innerText.includes("Changes"), { timeout: 4000 });
-      ok("(the page picks argos)", await pickOnPage(page, "argos"));
+      ok("(the page picks atlas)", await pickOnPage(page, "atlas"));
       await sidebarTerminal(page);
       await page.waitForFunction(() => !!document.querySelector('[aria-label="Terminal"] [role="alert"]'), { timeout: 8000 }).catch(() => null);
       const geo = await page.evaluate(() => {
@@ -4349,7 +4349,7 @@ try {
       await page.close();
     }
     {
-      const page = await open(SCENARIOS.clean, { storage: { "console.repo": "/repos/argos" } });
+      const page = await open(SCENARIOS.clean, { storage: { "console.repo": "/repos/atlas" } });
       await page.waitForFunction(() => document.body.innerText.includes("Changes"), { timeout: 4000 });
       await sidebarTerminal(page);
       await waitOpens(page, 1);
@@ -4404,8 +4404,8 @@ try {
       await sleep(250);
       const listed = await page.evaluate(() => [...document.querySelectorAll('[aria-label="Terminal"] .absolute.z-50 button')].map((b) => b.innerText.trim()));
       ok("a repository cloned since the drawer was last open is in its picker", listed.some((l) => l.startsWith("fresh")), JSON.stringify(listed));
-      // Pick argos inside the drawer: the shell moves there.
-      await page.evaluate(() => [...document.querySelectorAll('[aria-label="Terminal"] .absolute.z-50 button')].find((b) => b.innerText.trim().startsWith("argos")).click());
+      // Pick atlas inside the drawer: the shell moves there.
+      await page.evaluate(() => [...document.querySelectorAll('[aria-label="Terminal"] .absolute.z-50 button')].find((b) => b.innerText.trim().startsWith("atlas")).click());
       await waitOpens(page, 2);
       await sleep(300);
       const [o, c] = [(await opens(page)).length, await closes(page)];
@@ -4413,7 +4413,7 @@ try {
       await ctrlBacktick(page);
       await sleep(500);
       ok("a repository picked inside the drawer survives closing and reopening it while the page stays put",
-        (await opens(page)).length === o && (await closes(page)) === c && (await opens(page)).at(-1) === "/repos/argos", JSON.stringify(await opens(page)));
+        (await opens(page)).length === o && (await closes(page)) === c && (await opens(page)).at(-1) === "/repos/atlas", JSON.stringify(await opens(page)));
       await page.close();
     }
     {
@@ -4421,7 +4421,7 @@ try {
       await page.waitForFunction(() => document.body.innerText.includes("Changes"), { timeout: 4000 });
       await sidebarTerminal(page);
       await waitOpens(page, 1);
-      ok("(the page picks argos with the drawer open)", await pickOnPage(page, "argos"));
+      ok("(the page picks atlas with the drawer open)", await pickOnPage(page, "atlas"));
       const clicked = await page.evaluate(() => {
         const b = [...document.querySelectorAll("button")].find((x) => x.innerText.trim() === "Terminal here");
         if (!b) return false;
@@ -4429,7 +4429,7 @@ try {
         return true;
       });
       await waitOpens(page, 2);
-      ok("the Repository page's Terminal here points an open drawer at the page's repository", clicked && (await opens(page)).at(-1) === "/repos/argos", JSON.stringify(await opens(page)));
+      ok("the Repository page's Terminal here points an open drawer at the page's repository", clicked && (await opens(page)).at(-1) === "/repos/atlas", JSON.stringify(await opens(page)));
       await page.close();
     }
   }
@@ -6074,12 +6074,12 @@ try {
     ok("  confirming stops it by pid and name, and the list is read again", kill?.pid === 725 && kill?.force === false && kill?.name === "node" && (await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "ports_list").length)) > listsBefore, JSON.stringify(kill));
     // A Docker-published port is never pid-killed: the container is stopped.
     const docker = await page.evaluate(() => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("carpool-proxy-1"));
+      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("webshop-proxy-1"));
       return li ? [...li.querySelectorAll("button")].map((b) => ({ t: b.innerText.trim(), d: b.disabled })) : null;
     });
-    ok("a port published by Docker offers Stop container (and the project), never an enabled Stop", !!docker && docker.some((b) => b.t === "Stop container" && !b.d) && docker.some((b) => b.t.startsWith("Stop project carpool")) && !docker.some((b) => b.t === "Stop" && !b.d), JSON.stringify(docker));
+    ok("a port published by Docker offers Stop container (and the project), never an enabled Stop", !!docker && docker.some((b) => b.t === "Stop container" && !b.d) && docker.some((b) => b.t.startsWith("Stop project webshop")) && !docker.some((b) => b.t === "Stop" && !b.d), JSON.stringify(docker));
     ok("(Stop container on the Docker row)", await page.evaluate(() => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("carpool-proxy-1"));
+      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("webshop-proxy-1"));
       const b = li && [...li.querySelectorAll("button")].find((x) => x.innerText.trim() === "Stop container");
       if (!b) return false;
       b.click();
@@ -6142,7 +6142,7 @@ try {
     await page.waitForFunction(() => document.body.innerText.includes("copies of"), { timeout: 4000 }).catch(() => null);
     const s = await text(page);
     const at = s.indexOf("copies of");
-    ok("the strip names both copies — this one first — each with its branch and changes", s.includes("2 copies of acme/argos among your repositories: Argos_06-10-26_V1 (this one, main, 3 changed) · Argos_08-10-26 (main, clean)"), s.slice(Math.max(0, at - 2), at + 140));
+    ok("the strip names both copies — this one first — each with its branch and changes", s.includes("2 copies of acme/atlas among your repositories: Atlas_06-10-26_V1 (this one, main, 3 changed) · Atlas_08-10-26 (main, clean)"), s.slice(Math.max(0, at - 2), at + 140));
     ok("  no amber note while one copy is clean", !s.includes("Commits made in both will diverge"));
     const title = await page.evaluate(() => document.querySelector('[aria-label="Copies of this repository"]')?.getAttribute("title") ?? "");
     ok("  the row's title says what is left to the person", title.includes("never switches a branch, edits a port in your project, or renames containers"), title);
@@ -6158,7 +6158,7 @@ try {
     const page = await open(SCENARIOS.dirty, { workspace: WORKSPACE_TWO_DIRTY });
     await page.waitForFunction(() => document.body.innerText.includes("Both copies have"), { timeout: 4000 }).catch(() => null);
     const s = await text(page);
-    ok("the same branch with changes in both → the amber note, verbatim from the backend", s.includes("Both copies have main checked out with uncommitted changes (Argos_06-10-26_V1: 3 files, Argos_08-10-26: 1 file). Commits made in both will diverge and the second push will be refused — work on a branch per copy."));
+    ok("the same branch with changes in both → the amber note, verbatim from the backend", s.includes("Both copies have main checked out with uncommitted changes (Atlas_06-10-26_V1: 3 files, Atlas_08-10-26: 1 file). Commits made in both will diverge and the second push will be refused — work on a branch per copy."));
     await page.close();
   }
   {
@@ -6169,7 +6169,7 @@ try {
   }
   {
     // Inside a submodule scope the copies are the superproject's business: the row is hidden.
-    const page = await open(SCENARIOS.submodules, { submodules: SUBMODULES, subInner: SUB_INNER, workspace: WORKSPACE_TWO, storage: { "repo.sub": "trinity" } });
+    const page = await open(SCENARIOS.submodules, { submodules: SUBMODULES, subInner: SUB_INNER, workspace: WORKSPACE_TWO, storage: { "repo.sub": "trident" } });
     await sleep(400);
     const s = await text(page);
     ok("inside a submodule scope the row is hidden", !s.includes("among your repositories"));
@@ -6185,13 +6185,13 @@ try {
     await page.close();
   }
   {
-    const rows = [{ ...PORT_ROWS[0], copy: { rank: 2, of: 2, others: ["Argos_06-10-26_V1"] } }];
+    const rows = [{ ...PORT_ROWS[0], copy: { rank: 2, of: 2, others: ["Atlas_06-10-26_V1"] } }];
     const page = await openPortsPage(browser, server, { rows });
     await page.waitForFunction(() => document.body.innerText.includes("copy 2 of 2"), { timeout: 4000 }).catch(() => null);
     const s = await text(page);
     ok("a Ports row from a copy says which copy it is", s.includes("copy 2 of 2"));
     const title = await page.evaluate(() => [...document.querySelectorAll("span[title]")].map((e) => e.title).find((t) => t.startsWith("The other copy")) ?? "");
-    ok("  and names the other one", title.includes("Argos_06-10-26_V1"), title);
+    ok("  and names the other one", title.includes("Atlas_06-10-26_V1"), title);
     await page.close();
   }
 
@@ -6200,19 +6200,19 @@ try {
   {
     const ports = { os: "macos", docker: "ok", took_ms: 1, notes: [], rows: [
       { ...PORT_ROWS[0], key: "tcp:3000:800", port: 3000, pid: 800, cwd: "/repos/gitswitch/apps/web", clone: { path: "/repos/gitswitch", name: "gitswitch", profile_name: "Kirmada" } },
-      { ...PORT_ROWS[2], container: { ...PORT_ROWS[2].container, project: "argos_08-10-26-2f9c1a7b" } },
+      { ...PORT_ROWS[2], container: { ...PORT_ROWS[2].container, project: "atlas_08-10-26-2f9c1a7b" } },
       PORT_ROWS[1],
     ] };
     const page = await open(SCENARIOS.clean, { workspace: WORKSPACE_TWO_OFFSET, ports });
     await page.waitForFunction(() => document.body.innerText.includes("Workspace #"), { timeout: 4000 }).catch(() => null);
     let s = await text(page);
     const at = s.indexOf("Workspace #");
-    ok("the line names the workspace, its Compose project and its offset", s.includes("Workspace #2f9c1a7b") && s.includes("Compose project argos_08-10-26-2f9c1a7b") && s.includes("port offset 100"), s.slice(Math.max(0, at), at + 160));
+    ok("the line names the workspace, its Compose project and its offset", s.includes("Workspace #2f9c1a7b") && s.includes("Compose project atlas_08-10-26-2f9c1a7b") && s.includes("port offset 100"), s.slice(Math.max(0, at), at + 160));
     ok("  and counts the listeners from this checkout — a process in its folder and a container of its Compose project, not the rest", s.includes("2 listeners"), s.slice(Math.max(0, at), at + 160));
     const href = await page.evaluate(() => document.querySelector('a[title^="The Ports page"]')?.getAttribute("href") ?? "");
     ok("  (view) opens the Ports page filtered to this folder", href === "/ports?clone=%2Frepos%2Fgitswitch", href);
     const exportTitle = await page.evaluate(() => [...document.querySelectorAll("button[title]")].map((b) => b.title).find((t) => t.startsWith("export ")) ?? "");
-    ok("  the export line carries the offset and the Compose project", exportTitle.startsWith("export GITSWITCH_PORT_OFFSET=100 COMPOSE_PROJECT_NAME=argos_08-10-26-2f9c1a7b"), exportTitle);
+    ok("  the export line carries the offset and the Compose project", exportTitle.startsWith("export GITSWITCH_PORT_OFFSET=100 COMPOSE_PROJECT_NAME=atlas_08-10-26-2f9c1a7b"), exportTitle);
     // Changing the offset.
     await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "change")?.click());
     await page.waitForSelector('[aria-label="Port offset"]', { timeout: 3000 }).catch(() => null);
@@ -6228,7 +6228,7 @@ try {
     await page.close();
   }
   {
-    const page = await open(SCENARIOS.clean, { workspace: WORKSPACE_TWO_OFFSET, offsetRefusal: "Argos_06-10-26_V1 already uses port offset 0. Pick another, or change it there first." });
+    const page = await open(SCENARIOS.clean, { workspace: WORKSPACE_TWO_OFFSET, offsetRefusal: "Atlas_06-10-26_V1 already uses port offset 0. Pick another, or change it there first." });
     await page.waitForFunction(() => document.body.innerText.includes("Workspace #"), { timeout: 4000 }).catch(() => null);
     await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "change")?.click());
     await page.waitForSelector('[aria-label="Port offset"]', { timeout: 3000 }).catch(() => null);
@@ -6237,7 +6237,7 @@ try {
     await (await button(page, "Save")).click();
     await page.waitForFunction(() => document.body.innerText.includes("already uses port offset"), { timeout: 4000 }).catch(() => null);
     const s = await text(page);
-    ok("an offset another copy uses is refused in the backend's words, without the error prefix", s.includes("Argos_06-10-26_V1 already uses port offset 0. Pick another, or change it there first.") && !s.includes("Configuration error:"));
+    ok("an offset another copy uses is refused in the backend's words, without the error prefix", s.includes("Atlas_06-10-26_V1 already uses port offset 0. Pick another, or change it there first.") && !s.includes("Configuration error:"));
     ok("  and the editor stays open for another try", (await page.$('[aria-label="Port offset"]')) !== null);
     await page.close();
   }
@@ -6914,17 +6914,17 @@ try {
   }
   {
     // A hard go-back that leaves a submodule ahead of the record offers to put it back.
-    const page = await open(SCENARIOS.diverged, { treeReset: { ...TREE_RESET_OUTCOME, submodule_mismatch: ["trinity"] } });
+    const page = await open(SCENARIOS.diverged, { treeReset: { ...TREE_RESET_OUTCOME, submodule_mismatch: ["trident"] } });
     await (await button(page, "Reset to origin/main…")).click();
     await page.waitForFunction(() => document.body.innerText.includes("Reset to origin/main?"), { timeout: 4000 });
     await (await button(page, "Reset")).click();
     await page.waitForFunction(() => document.body.innerText.includes("Align submodules checks out"), { timeout: 4000 }).catch(() => null);
-    ok("a go-back that leaves a submodule elsewhere names it and says what Align submodules does", (await text(page)).includes("trinity sits at a commit other than what this repository records. Align submodules checks out the commit it records"));
+    ok("a go-back that leaves a submodule elsewhere names it and says what Align submodules does", (await text(page)).includes("trident sits at a commit other than what this repository records. Align submodules checks out the commit it records"));
     ok("  and offers the button", (await buttonState(page, "Align submodules"))?.disabled === false);
     await (await button(page, "Align submodules")).click();
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "changes_submodule_align"), { timeout: 4000 }).catch(() => null);
     const al = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "changes_submodule_align").at(-1)?.args ?? null);
-    ok("  which checks out the named submodules, in the repository", al?.repoPath === "/repos/gitswitch" && JSON.stringify(al?.paths) === '["trinity"]', JSON.stringify(al));
+    ok("  which checks out the named submodules, in the repository", al?.repoPath === "/repos/gitswitch" && JSON.stringify(al?.paths) === '["trident"]', JSON.stringify(al));
     await page.close();
   }
   {

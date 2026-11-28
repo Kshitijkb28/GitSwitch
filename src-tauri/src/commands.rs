@@ -234,7 +234,7 @@ pub async fn gh_register_ssh_key(account: String, key_path: String) -> Result<St
     // uploads as that app's, and an organization that restricts third-party
     // apps (GitHub's default for new organizations) hides its private
     // repositories from such a key, a "Repository not found" that no
-    // permission explains (Napnix-LLP, 2026-11-15). A key added by hand on
+    // permission explains (seen 2026-11-15). A key added by hand on
     // github.com belongs to no app (the SSH page's "Add to GitHub"); a GitHub
     // CLI login uploads as GitHub CLI, which GitHub lists among its
     // privileged apps.

@@ -1479,15 +1479,15 @@ mod tests {
     #[test]
     fn name_only_records_are_split_per_commit_and_a_bump_is_told_from_work() {
         // The bytes git writes with -z: hash, NUL, then (when there are files) a newline and each name with its NUL.
-        let text = "\x1eaaa\0\ntrinity\0\x1ebbb\0\nsrc/main.rs\0trinity\0\x1eccc\0\x1eddd\0\nm\u{f3}dulo file.txt\0";
+        let text = "\x1eaaa\0\ntrident\0\x1ebbb\0\nsrc/main.rs\0trident\0\x1eccc\0\x1eddd\0\nm\u{f3}dulo file.txt\0";
         let files = parse_name_only(text);
         assert_eq!(files["ddd"], vec!["m\u{f3}dulo file.txt".to_string()], "a name is taken as it is, spaces and all");
-        assert_eq!(files["aaa"], vec!["trinity".to_string()]);
-        assert_eq!(files["bbb"], vec!["src/main.rs".to_string(), "trinity".to_string()]);
+        assert_eq!(files["aaa"], vec!["trident".to_string()]);
+        assert_eq!(files["bbb"], vec!["src/main.rs".to_string(), "trident".to_string()]);
         assert!(files["ccc"].is_empty(), "a merge lists no files");
-        let gitlinks = vec!["trinity".to_string(), "vendor/sub".to_string()];
-        assert_eq!(classify_touches(&files["aaa"], &gitlinks), (vec!["trinity".to_string()], true));
-        assert_eq!(classify_touches(&files["bbb"], &gitlinks), (vec!["trinity".to_string()], false));
+        let gitlinks = vec!["trident".to_string(), "vendor/sub".to_string()];
+        assert_eq!(classify_touches(&files["aaa"], &gitlinks), (vec!["trident".to_string()], true));
+        assert_eq!(classify_touches(&files["bbb"], &gitlinks), (vec!["trident".to_string()], false));
         assert_eq!(classify_touches(&files["ccc"], &gitlinks), (vec![], false), "nothing touched is not a bump");
         assert_eq!(classify_touches(&["README.md".to_string()], &gitlinks), (vec![], false));
     }

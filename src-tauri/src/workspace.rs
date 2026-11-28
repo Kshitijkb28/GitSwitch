@@ -803,17 +803,17 @@ mod tests {
 
     #[test]
     fn ids_are_short_and_ignore_a_trailing_slash() {
-        let a = short_id("/Users/me/work/argos");
+        let a = short_id("/Users/me/work/atlas");
         assert_eq!(a.len(), 8);
         assert!(valid_id(&a));
-        assert_eq!(a, short_id("/Users/me/work/argos/"));
-        assert_ne!(a, short_id("/Users/me/work/argos2"));
+        assert_eq!(a, short_id("/Users/me/work/atlas/"));
+        assert_ne!(a, short_id("/Users/me/work/atlas2"));
         assert!(!valid_id("ABCDEF01"), "git stores what it is given; only our own lowercase form is trusted");
     }
 
     #[test]
     fn compose_names_are_what_compose_accepts() {
-        assert_eq!(compose_name("Argos_08-10-26"), "argos_08-10-26");
+        assert_eq!(compose_name("Atlas_08-10-26"), "atlas_08-10-26");
         assert_eq!(compose_name("My App (v2)"), "my-app-v2");
         assert_eq!(compose_name(".hidden"), "hidden");
         assert_eq!(compose_name("日本語"), "workspace");
@@ -823,11 +823,11 @@ mod tests {
 
     #[test]
     fn remote_keys_group_the_same_project_whatever_the_address() {
-        assert_eq!(remote_key("git@github.com:Acme/Argos.git", "Acme", "Argos").as_deref(), Some("github:acme/argos"));
-        assert_eq!(remote_key("https://github.com/acme/argos", "acme", "argos").as_deref(), Some("github:acme/argos"));
+        assert_eq!(remote_key("git@github.com:Acme/Atlas.git", "Acme", "Atlas").as_deref(), Some("github:acme/atlas"));
+        assert_eq!(remote_key("https://github.com/acme/atlas", "acme", "atlas").as_deref(), Some("github:acme/atlas"));
         assert_eq!(remote_key("https://gitlab.example/x/y.git/", "", "").as_deref(), Some("url:https://gitlab.example/x/y"));
         assert_eq!(remote_key("", "", ""), None);
-        assert_eq!(remote_label("git@github.com:Acme/Argos.git", "Acme", "Argos").as_deref(), Some("Acme/Argos"));
+        assert_eq!(remote_label("git@github.com:Acme/Atlas.git", "Acme", "Atlas").as_deref(), Some("Acme/Atlas"));
     }
 
     fn m(path: &str, id: Option<&str>, off: Option<u32>, seen: Option<i64>) -> Member {
@@ -856,16 +856,16 @@ mod tests {
 
     #[test]
     fn a_folder_copied_with_its_git_gets_its_own_identity() {
-        let orig = "/w/argos";
+        let orig = "/w/atlas";
         let id = short_id(orig);
-        let (a, w) = assign(&[m("/w/argos-copy", Some(&id), Some(0), Some(5)), m(orig, Some(&id), Some(0), Some(1))]);
+        let (a, w) = assign(&[m("/w/atlas-copy", Some(&id), Some(0), Some(5)), m(orig, Some(&id), Some(0), Some(1))]);
         let get = |p: &str| a.iter().find(|x| x.path == p).unwrap();
         assert_eq!((get(orig).id.as_str(), get(orig).offset, get(orig).write_id), (id.as_str(), 0, false));
-        assert_ne!(get("/w/argos-copy").id, id);
-        assert_eq!(get("/w/argos-copy").offset, 100);
-        assert!(get("/w/argos-copy").write_id);
+        assert_ne!(get("/w/atlas-copy").id, id);
+        assert_eq!(get("/w/atlas-copy").offset, 100);
+        assert!(get("/w/atlas-copy").write_id);
         assert_eq!(w.len(), 1);
-        assert!(w[0].contains("argos-copy carried the same workspace id as argos"), "{}", w[0]);
+        assert!(w[0].contains("atlas-copy carried the same workspace id as atlas"), "{}", w[0]);
     }
 
     #[test]
@@ -877,9 +877,9 @@ mod tests {
 
     #[test]
     fn labels_grow_a_parent_only_while_they_collide() {
-        assert_eq!(distinct_labels(&["/a/x/argos".into(), "/b/y/argos".into()]), vec!["x/argos", "y/argos"]);
-        assert_eq!(distinct_labels(&["/a/argos".into(), "/a/argos2".into()]), vec!["argos", "argos2"]);
-        assert_eq!(distinct_labels(&["C:/w/argos".into(), "D:/w/argos".into()]), vec!["C:/w/argos", "D:/w/argos"]);
+        assert_eq!(distinct_labels(&["/a/x/atlas".into(), "/b/y/atlas".into()]), vec!["x/atlas", "y/atlas"]);
+        assert_eq!(distinct_labels(&["/a/atlas".into(), "/a/atlas2".into()]), vec!["atlas", "atlas2"]);
+        assert_eq!(distinct_labels(&["C:/w/atlas".into(), "D:/w/atlas".into()]), vec!["C:/w/atlas", "D:/w/atlas"]);
     }
 
     fn copy(label: &str, branch: Option<&str>, changed: Option<usize>, detached: bool) -> WorkspaceCopy {
@@ -899,30 +899,30 @@ mod tests {
 
     #[test]
     fn the_banner_says_what_the_shell_got() {
-        assert_eq!(banner("2f9c1a7b", "Argos_08-10-26", 100, Some("argos_08-10-26-2f9c1a7b")), "GitSwitch workspace #2f9c1a7b · Argos_08-10-26 · port offset 100 ($GITSWITCH_PORT_OFFSET) · Compose project argos_08-10-26-2f9c1a7b (this copy's own)");
-        assert_eq!(banner("a1b2c3d4", "Argos_06-10-26_V1", 0, None), "GitSwitch workspace #a1b2c3d4 · Argos_06-10-26_V1 · port offset 0 ($GITSWITCH_PORT_OFFSET)");
+        assert_eq!(banner("2f9c1a7b", "Atlas_08-10-26", 100, Some("atlas_08-10-26-2f9c1a7b")), "GitSwitch workspace #2f9c1a7b · Atlas_08-10-26 · port offset 100 ($GITSWITCH_PORT_OFFSET) · Compose project atlas_08-10-26-2f9c1a7b (this copy's own)");
+        assert_eq!(banner("a1b2c3d4", "Atlas_06-10-26_V1", 0, None), "GitSwitch workspace #a1b2c3d4 · Atlas_06-10-26_V1 · port offset 0 ($GITSWITCH_PORT_OFFSET)");
     }
 
     #[test]
     fn the_env_names_the_compose_project_only_for_a_later_copy() {
-        let first = env_pairs("a1b2c3d4", "/w/argos", "argos", 0, None);
+        let first = env_pairs("a1b2c3d4", "/w/atlas", "atlas", 0, None);
         assert!(!first.iter().any(|(k, _)| k == "COMPOSE_PROJECT_NAME"));
         assert_eq!(first.iter().find(|(k, _)| k == "GITSWITCH_PORT_OFFSET").map(|(_, v)| v.as_str()), Some("0"));
-        let second = env_pairs("2f9c1a7b", "/w/argos2", "argos2", 100, Some("argos2-2f9c1a7b"));
-        assert_eq!(second.iter().find(|(k, _)| k == "COMPOSE_PROJECT_NAME").map(|(_, v)| v.as_str()), Some("argos2-2f9c1a7b"));
+        let second = env_pairs("2f9c1a7b", "/w/atlas2", "atlas2", 100, Some("atlas2-2f9c1a7b"));
+        assert_eq!(second.iter().find(|(k, _)| k == "COMPOSE_PROJECT_NAME").map(|(_, v)| v.as_str()), Some("atlas2-2f9c1a7b"));
     }
 
     #[test]
     fn a_reflogs_first_line_tells_when_the_clone_was_made() {
-        assert_eq!(parse_reflog_time("0000000000000000000000000000000000000000 9750aa0d Kshitij B <k@example.test> 1760053200 +0530\tclone: from git@github.com:acme/argos.git"), Some(1760053200));
+        assert_eq!(parse_reflog_time("0000000000000000000000000000000000000000 9750aa0d Kshitij B <k@example.test> 1760053200 +0530\tclone: from git@github.com:acme/atlas.git"), Some(1760053200));
         assert_eq!(parse_reflog_time("garbage"), None);
     }
 
     #[test]
     fn copy_of_ranks_a_folder_among_its_group() {
         let groups = vec![Group {
-            key: "github:acme/argos".into(),
-            label: "acme/argos".into(),
+            key: "github:acme/atlas".into(),
+            label: "acme/atlas".into(),
             members: vec![
                 GroupMember { path: "/w/a".into(), label: "a".into(), id: "1".into(), offset: 0, kind: "clone".into(), rank: 1 },
                 GroupMember { path: "/w/b".into(), label: "b".into(), id: "2".into(), offset: 100, kind: "clone".into(), rank: 2 },

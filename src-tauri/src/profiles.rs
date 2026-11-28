@@ -549,10 +549,10 @@ mod tests {
     #[test]
     fn folder_belongs_to_exactly_one_profile() {
         let mut store = ProfileStore {
-            profiles: vec![mk("A", &["/x/carpool", "/x/other"]), mk("B", &["/x/foo"])],
+            profiles: vec![mk("A", &["/x/webshop", "/x/other"]), mk("B", &["/x/foo"])],
         };
-        // Assign /x/carpool (trailing-slash variant) to B — must vanish from A.
-        dedupe_directories(&mut store, "B", &["/x/carpool/".to_string()]);
+        // Assign /x/webshop (trailing-slash variant) to B — must vanish from A.
+        dedupe_directories(&mut store, "B", &["/x/webshop/".to_string()]);
 
         let a = store.profiles.iter().find(|p| p.id == "A").unwrap();
         assert_eq!(a.directories, vec!["/x/other".to_string()]);

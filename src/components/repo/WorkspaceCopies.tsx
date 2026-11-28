@@ -1,7 +1,7 @@
 import { Files, TriangleAlert } from "lucide-react";
 import type { WorkspaceCopy, WorkspaceInfo } from "../../lib/api";
 
-/** One copy, in words: "Argos_06-10-26_V1 (this one, main, 3 changed)". */
+/** One copy, in words: "Atlas_06-10-26_V1 (this one, main, 3 changed)". */
 export function copyWords(c: WorkspaceCopy): string {
   const parts: string[] = [];
   if (c.is_this) parts.push("this one");
@@ -16,8 +16,8 @@ export function copyWords(c: WorkspaceCopy): string {
 }
 
 /**
- * The strip's sentence: "2 copies of acme/argos among your repositories:
- * Argos_06-10-26_V1 (this one, main, 3 changed) · Argos_08-10-26 (main, clean)".
+ * The strip's sentence: "2 copies of acme/atlas among your repositories:
+ * Atlas_06-10-26_V1 (this one, main, 3 changed) · Atlas_08-10-26 (main, clean)".
  */
 export function copiesLine(info: WorkspaceInfo): string {
   return `${info.copies.length} copies of ${info.remote ?? info.name} among your repositories: ${info.copies.map(copyWords).join(" · ")}`;

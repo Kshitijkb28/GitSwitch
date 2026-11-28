@@ -144,7 +144,7 @@ pub fn block_prefixes(remote_urls: &[String]) -> Vec<String> {
 /// block on and off is one `git config` write and never a hook rewrite.
 /// `gitswitch.locked` comes from the admin-owned stanza and cannot be unset
 /// locally. Deliberately does not read stdin: git feeds ref updates there and
-/// the chained hook (Git LFS, in argos) needs them untouched. And it never
+/// the chained hook (Git LFS, in atlas) needs them untouched. And it never
 /// prints a command that would disable it — the earlier version did.
 pub fn hook_body(chain: bool) -> String {
     let t = |s: &str| format!("  echo \"{}\" >&2\n", s.replace('"', "\\\""));
@@ -537,7 +537,7 @@ fn install_hook(hooks: &Path) -> Result<bool, AppError> {
     if hook.exists() {
         let existing = std::fs::read_to_string(&hook).unwrap_or_default();
         if !existing.contains(HOOK_MARKER) {
-            // argos's pre-push is Git LFS's. Replacing it outright would break
+            // A repository's pre-push is often Git LFS's. Replacing it outright would break
             // LFS uploads, so it is preserved and called.
             std::fs::rename(&hook, hooks.join("pre-push.gitswitch-saved"))?;
             chained = true;

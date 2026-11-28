@@ -175,7 +175,7 @@ ok "  origin's push URL is back to normal" "$(git -C "$SB/work" remote get-url -
 ok "  the hook is gone" "$([ -e "$SB/work/.git/hooks/pre-push" ] && echo present || echo gone)" "gone"
 ok "  a terminal push works again" "$(git -C "$SB/work" push origin main 2>&1; echo rc=$?)" "rc=0"
 
-section "An existing pre-push hook (Git LFS, as in argos) is preserved"
+section "An existing pre-push hook (Git LFS, as in atlas) is preserved"
 cat > "$SB/work/.git/hooks/pre-push" <<'HOOK'
 #!/bin/sh
 echo "LFS-STYLE HOOK RAN" >> "$(git rev-parse --git-dir)/lfs-ran.log"

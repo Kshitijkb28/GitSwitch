@@ -4287,7 +4287,7 @@ mod remote_url_tests {
             "https://github.com/you/subtitlemaker",
             "ssh://git@github.com/you/subtitlemaker.git",
             "ssh://git@example.com:2222/srv/repo.git",
-            "org-302118749@github.com:Acme/app.git",
+            "org-123456789@github.com:Acme/app.git",
             "C:\\Users\\me\\remotes\\app.git",
             "D:/Shared Repos/app.git",
             "\\\\server\\share\\app.git",

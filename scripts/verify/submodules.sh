@@ -32,7 +32,7 @@ git submodule add -q "$SB/mapped.git" mapped 2>/dev/null
 git submodule add -q "$SB/orphan.git" orphan 2>/dev/null
 git submodule add -q "$SB/moved.git" moved 2>/dev/null
 git add -A >/dev/null; git commit -qm "add three submodules"
-# Strip 'orphan' from .gitmodules but keep its gitlink — exactly argos's shape.
+# Strip 'orphan' from .gitmodules but keep its gitlink — a shape seen in a real repository.
 git config -f .gitmodules --remove-section submodule.orphan
 git add .gitmodules >/dev/null; git commit -qm "drop orphan mapping"
 

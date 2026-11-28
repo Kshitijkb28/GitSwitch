@@ -871,7 +871,7 @@ try {
 
   // -----------------------------------------------------------------------
   await scenario("k. A dot-named submodule: the folder icon scopes the page to it; Pull inside and Update to act on it alone", async () => {
-    // Argos's shape: submodule folders whose names start with a dot.
+    // A shape seen in a real repository: submodule folders whose names start with a dot.
     git(WORK, "submodule", "add", "-q", `${ENV.sb}/sub.git`, ".audit");
     git(WORK, "commit", "-qm", "add .audit (live)");
     git(WORK, "push", "-q", "origin", "main");

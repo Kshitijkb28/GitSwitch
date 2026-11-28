@@ -1509,9 +1509,9 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         assert_eq!(t[&7256], "node");
     }
 
-    const DOCKER: &str = r#"{"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-09-25 05:44:29 +0530 IST","HealthStatus":"healthy","ID":"f50b929f94ba","Image":"carpool-proxy:local","Labels":"com.docker.compose.config-hash=15cee35bda2655230d5aeb5943c4d69536bc589bb39d4a0426b95d143cea1d0e,com.docker.compose.container-number=1,com.docker.compose.depends_on=frontend:service_healthy:false,backend:service_healthy:false,com.docker.compose.image=sha256:ddc1218a73de43f524067f50249d10d4bbe44740c1b494d8bbdeb57e1c78addc,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/Users/macbookpro/Documents/Ethara/CarPoolMain/docker-compose.yml,com.docker.compose.project.working_dir=/Users/macbookpro/Documents/Ethara/CarPoolMain,com.docker.compose.project=carpool,com.docker.compose.service=proxy,com.docker.compose.version=5.5.1,desktop.docker.io/ports.scheme=v2,desktop.docker.io/ports/80/tcp=:8080,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e","LocalVolumes":"0","Mounts":"","Names":"carpool-proxy-1","Networks":"carpool_default","Platform":{"architecture":"arm64","os":"linux"},"Ports":"0.0.0.0:8080-\u003e80/tcp, [::]:8080-\u003e80/tcp","RunningFor":"2 weeks ago","Size":"81.9kB (virtual 54.2MB)","State":"running","Status":"Up 30 minutes (healthy)"}
-{"Command":"\"docker-entrypoint.s…\"","CreatedAt":"2026-09-25 05:44:29 +0530 IST","HealthStatus":"healthy","ID":"88633eb1207c","Image":"postgres:15-alpine","Labels":"com.docker.compose.config-hash=fac6522858425b929a3c7572a96be484516ca2d345e61f9a15d2a2ad11d22b61,com.docker.compose.container-number=1,com.docker.compose.depends_on=,com.docker.compose.image=sha256:91a22c143801df42c2e4a8f9926eab5e48f39f40beb5220b7c29d4478263c341,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/Users/macbookpro/Documents/Ethara/CarPoolMain/docker-compose.yml,com.docker.compose.project.working_dir=/Users/macbookpro/Documents/Ethara/CarPoolMain,com.docker.compose.project=carpool,com.docker.compose.service=postgres,com.docker.compose.version=5.5.1,desktop.docker.io/ports.scheme=v2,desktop.docker.io/ports/5432/tcp=127.0.0.1:5433","LocalVolumes":"1","Mounts":"carpool_postgr…","Names":"carpool-postgres-1","Networks":"carpool_default","Platform":{"architecture":"arm64","os":"linux","variant":"v8"},"Ports":"127.0.0.1:5433-\u003e5432/tcp","RunningFor":"2 weeks ago","Size":"20.5kB (virtual 295MB)","State":"running","Status":"Up 30 minutes (healthy)"}
-{"ID":"0000aaaa1111","Names":"carpool-frontend-1","Ports":"3000/tcp","Labels":"com.docker.compose.project=carpool,com.docker.compose.service=frontend"}
+    const DOCKER: &str = r#"{"Command":"\"/docker-entrypoint.…\"","CreatedAt":"2026-09-25 05:44:29 +0530 IST","HealthStatus":"healthy","ID":"f50b929f94ba","Image":"webshop-proxy:local","Labels":"com.docker.compose.config-hash=15cee35bda2655230d5aeb5943c4d69536bc589bb39d4a0426b95d143cea1d0e,com.docker.compose.container-number=1,com.docker.compose.depends_on=frontend:service_healthy:false,backend:service_healthy:false,com.docker.compose.image=sha256:ddc1218a73de43f524067f50249d10d4bbe44740c1b494d8bbdeb57e1c78addc,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/Users/macbookpro/Documents/Acme/WebShopMain/docker-compose.yml,com.docker.compose.project.working_dir=/Users/macbookpro/Documents/Acme/WebShopMain,com.docker.compose.project=webshop,com.docker.compose.service=proxy,com.docker.compose.version=5.5.1,desktop.docker.io/ports.scheme=v2,desktop.docker.io/ports/80/tcp=:8080,maintainer=NGINX Docker Maintainers \u003cdocker-maint@nginx.com\u003e","LocalVolumes":"0","Mounts":"","Names":"webshop-proxy-1","Networks":"webshop_default","Platform":{"architecture":"arm64","os":"linux"},"Ports":"0.0.0.0:8080-\u003e80/tcp, [::]:8080-\u003e80/tcp","RunningFor":"2 weeks ago","Size":"81.9kB (virtual 54.2MB)","State":"running","Status":"Up 30 minutes (healthy)"}
+{"Command":"\"docker-entrypoint.s…\"","CreatedAt":"2026-09-25 05:44:29 +0530 IST","HealthStatus":"healthy","ID":"88633eb1207c","Image":"postgres:15-alpine","Labels":"com.docker.compose.config-hash=fac6522858425b929a3c7572a96be484516ca2d345e61f9a15d2a2ad11d22b61,com.docker.compose.container-number=1,com.docker.compose.depends_on=,com.docker.compose.image=sha256:91a22c143801df42c2e4a8f9926eab5e48f39f40beb5220b7c29d4478263c341,com.docker.compose.oneoff=False,com.docker.compose.project.config_files=/Users/macbookpro/Documents/Acme/WebShopMain/docker-compose.yml,com.docker.compose.project.working_dir=/Users/macbookpro/Documents/Acme/WebShopMain,com.docker.compose.project=webshop,com.docker.compose.service=postgres,com.docker.compose.version=5.5.1,desktop.docker.io/ports.scheme=v2,desktop.docker.io/ports/5432/tcp=127.0.0.1:5433","LocalVolumes":"1","Mounts":"webshop_postgr…","Names":"webshop-postgres-1","Networks":"webshop_default","Platform":{"architecture":"arm64","os":"linux","variant":"v8"},"Ports":"127.0.0.1:5433-\u003e5432/tcp","RunningFor":"2 weeks ago","Size":"20.5kB (virtual 295MB)","State":"running","Status":"Up 30 minutes (healthy)"}
+{"ID":"0000aaaa1111","Names":"webshop-frontend-1","Ports":"3000/tcp","Labels":"com.docker.compose.project=webshop,com.docker.compose.service=frontend"}
 "#;
 
     #[test]
@@ -1519,10 +1519,10 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         let c = parse_docker_ps(DOCKER);
         assert_eq!(c.len(), 3);
         let proxy = &c[0];
-        assert_eq!(proxy.name, "carpool-proxy-1");
-        assert_eq!(proxy.project.as_deref(), Some("carpool"));
+        assert_eq!(proxy.name, "webshop-proxy-1");
+        assert_eq!(proxy.project.as_deref(), Some("webshop"));
         assert_eq!(proxy.service.as_deref(), Some("proxy"));
-        assert_eq!(proxy.working_dir.as_deref(), Some("/Users/macbookpro/Documents/Ethara/CarPoolMain"));
+        assert_eq!(proxy.working_dir.as_deref(), Some("/Users/macbookpro/Documents/Acme/WebShopMain"));
         assert_eq!(proxy.published.len(), 2);
         assert_eq!(proxy.published[0].host_port, 8080);
         assert_eq!(proxy.published[0].container_port, 80);
@@ -1579,11 +1579,11 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         let cc = row(5000);
         assert_eq!(cc.why_not.as_deref(), Some("Part of macOS — not stoppable from here."));
         let docker = row(8080);
-        assert_eq!(docker.container.as_ref().map(|c| c.name.as_str()), Some("carpool-proxy-1"));
+        assert_eq!(docker.container.as_ref().map(|c| c.name.as_str()), Some("webshop-proxy-1"));
         // Attribution follows the container's project folder, not Docker's own cwd.
         let dir = std::env::temp_dir().join(format!("gitswitch-ports-compose-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("proj").join("carpool").join(".git")).unwrap();
+        std::fs::create_dir_all(dir.join("proj").join("webshop").join(".git")).unwrap();
         let prof = crate::profiles::Profile {
             id: "p".into(), name: "Work".into(), git_name: "n".into(), git_email: "e".into(), ssh_key_path: None, is_default: false, allow_push: true, signing_enabled: false,
             directories: vec![crate::paths::norm(&dir.join("proj").to_string_lossy())], remote_patterns: vec![], github_login: None, push_over_ssh: None, created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(),
@@ -1591,11 +1591,11 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         let mut g2 = gathered();
         g2.cwds.insert(2842, "/Users/macbookpro/Library/Containers/com.docker.docker/Data".into());
         for c in g2.containers.iter_mut() {
-            c.working_dir = Some(crate::paths::norm(&dir.join("proj").join("carpool").to_string_lossy()));
+            c.working_dir = Some(crate::paths::norm(&dir.join("proj").join("webshop").to_string_lossy()));
         }
         let rows2 = assemble(&g2, std::slice::from_ref(&prof));
         let d2 = rows2.iter().find(|r| r.port == 8080 && r.proto == "tcp").unwrap();
-        assert_eq!(d2.clone.as_ref().map(|c| c.name.as_str()), Some("carpool"), "the Compose project's folder names the clone");
+        assert_eq!(d2.clone.as_ref().map(|c| c.name.as_str()), Some("webshop"), "the Compose project's folder names the clone");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(docker.why_not.as_deref(), Some("Published by Docker — stop the container instead."));
         assert_eq!(docker.container.as_ref().and_then(|c| c.container_port), Some(80));
@@ -1628,10 +1628,10 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         assert!(valid_container_id("f50b929f94ba"));
         assert!(!valid_container_id("F50B929F94BA"));
         assert!(!valid_container_id("f50b929f94ba; rm -rf /"));
-        assert!(valid_project("carpool"));
-        assert!(valid_project("argos_08-10-26-2f9c1a7b"));
+        assert!(valid_project("webshop"));
+        assert!(valid_project("atlas_08-10-26-2f9c1a7b"));
         assert!(!valid_project("-x"));
-        assert!(!valid_project("Argos"));
+        assert!(!valid_project("Atlas"));
         assert!(names_match("node", "node"));
         assert!(names_match("node.exe", "Node"));
         assert!(names_match("com.docker.backe", "com.docker.backend"), "a 16-char truncation matches");

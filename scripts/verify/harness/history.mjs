@@ -67,7 +67,7 @@ async function openHistoryPage(browser, server, opts = {}) {
     statusEchoesPath: opts.statusEchoesPath ?? false,
     /** What changes_repo_status answers once a test sets window.__STATUS_MODE__ = "later". */
     statusLater: opts.statusLater ?? null,
-    /** changes_submodules per repository: { "/repos/gitswitch": [...], "/repos/gitswitch/trinity": [...] }. */
+    /** changes_submodules per repository: { "/repos/gitswitch": [...], "/repos/gitswitch/trident": [...] }. */
     submodulesByPath: opts.submodulesByPath ?? null,
     /** What a clone made from the Clone page returns, for a hand-off test. */
     cloneResult: opts.cloneResult ?? null,
@@ -978,7 +978,7 @@ try {
     ];
     const page = await openHistoryPage(browser, server, { submodules: SUBS, historyPage: HISTORY_PAGE_BUMP });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules:"), { timeout: 5000 });
-    ok("a commit that only bumps a submodule pointer says so on its row", (await text(page)).includes("submodule bump: trinity"));
+    ok("a commit that only bumps a submodule pointer says so on its row", (await text(page)).includes("submodule bump: trident"));
     const hideBox = await page.$('input[aria-label="Hide pointer-only commits"]');
     ok("  and the list offers to hide such commits", hideBox !== null);
     await hideBox.evaluate((el) => el.click());
@@ -1019,13 +1019,13 @@ try {
   }
 
   {
-    // A submodule inside a submodule: from trinity's scope, inner's History
+    // A submodule inside a submodule: from trident's scope, inner's History
     // opens inner itself as the page's repository — at any depth.
-    const trinity = sub({ path: "trinity", name: "trinity", own_ahead: 0, own_behind: 0, summary: "clean" });
+    const trident = sub({ path: "trident", name: "trident", own_ahead: 0, own_behind: 0, summary: "clean" });
     const inner = sub({ path: "inner", name: "inner", own_ahead: 0, own_behind: 0, summary: "clean" });
-    const page = await openHistoryPage(browser, server, { statusEchoesPath: true, submodules: [trinity], submodulesByPath: { "/repos/gitswitch": [trinity], "/repos/gitswitch/trinity": [inner] } });
+    const page = await openHistoryPage(browser, server, { statusEchoesPath: true, submodules: [trident], submodulesByPath: { "/repos/gitswitch": [trident], "/repos/gitswitch/trident": [inner] } });
     await page.waitForFunction(() => document.body.innerText.includes("Submodules:"), { timeout: 5000 });
-    await (await button(page, "trinity"))?.click();
+    await (await button(page, "trident"))?.click();
     await page.waitForFunction(() => document.body.innerText.includes("Browsing inside"), { timeout: 5000 }).catch(() => null);
     await page.evaluate(() => [...document.querySelectorAll('a[role="tab"]')].find((a) => a.innerText.trim().startsWith("Submodules"))?.click());
     await page.waitForFunction(() => [...document.querySelectorAll("tr")].some((r) => r.innerText.includes("inner")), { timeout: 5000 }).catch(() => null);
@@ -1042,7 +1042,7 @@ try {
       reads: [...new Set(window.__CALLS__.slice(from).filter((c) => c.cmd === "history_page").map((c) => c.args.repoPath))],
     }), mark);
     ok("from a submodule's scope, a nested submodule's History opens that nested repository itself",
-      st.path === "/repos/gitswitch/trinity/inner" && !st.sub && st.reads.includes("/repos/gitswitch/trinity/inner"), JSON.stringify(st));
+      st.path === "/repos/gitswitch/trident/inner" && !st.sub && st.reads.includes("/repos/gitswitch/trident/inner"), JSON.stringify(st));
     await page.close();
   }
 
@@ -1148,31 +1148,31 @@ try {
     await page.evaluate(() => {
       const i = document.querySelector('input[aria-label="Search repositories"]');
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      setter.call(i, "argos");
+      setter.call(i, "atlas");
       i.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await sleep(200);
     const rows = await page.evaluate(() => ({
-      argos: [...document.querySelectorAll("button")].some((b) => b.innerText.includes("argos")),
+      atlas: [...document.querySelectorAll("button")].some((b) => b.innerText.includes("atlas")),
       gitswitch: [...document.querySelectorAll('[role], button')].filter((b) => b.innerText.trim().startsWith("gitswitch")).length,
     }));
-    ok("  and it narrows to the match", rows.argos);
+    ok("  and it narrows to the match", rows.atlas);
     await page.close();
   }
 
   section("A hand-off opens the repository it hands over");
   {
     // An earlier visit: gitswitch selected, the Kirmada filter on, a gitswitch
-    // branch remembered. Repositories → Open on argos (Work's) must show argos,
+    // branch remembered. Repositories → Open on atlas (Work's) must show atlas,
     // under All accounts and on all branches — not stay where it was.
     const remote = {
-      repos: [{ full_name: "octo/argos", owner: "octo", name: "argos", owner_is_org: false, description: null, private: true, archived: false, fork: false, default_branch: "main", clone_url: "git@github.com:octo/argos.git", pushed_at: "2026-10-01T00:00:00Z", permission: "write", local_path: "/repos/argos", suggested_profile_id: null }],
-      clones: { "octo/argos": "/repos/argos" },
+      repos: [{ full_name: "octo/atlas", owner: "octo", name: "atlas", owner_is_org: false, description: null, private: true, archived: false, fork: false, default_branch: "main", clone_url: "git@github.com:octo/atlas.git", pushed_at: "2026-10-01T00:00:00Z", permission: "write", local_path: "/repos/atlas", suggested_profile_id: null }],
+      clones: { "octo/atlas": "/repos/atlas" },
     };
     const page = await open({ account: "p1", persist: { "history.rev": "feature/lfs" }, remote });
     await page.evaluate(() => [...document.querySelectorAll("nav a")].find((a) => a.innerText.trim().startsWith("Repositories"))?.click());
     const listed = await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Open"), { timeout: 6000 }).then(() => true).catch(() => false);
-    ok("(the Repositories page lists argos as already here, with Open)", listed);
+    ok("(the Repositories page lists atlas as already here, with Open)", listed);
     const mark = await page.evaluate(() => window.__CALLS__.length);
     await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Open")?.click());
     await page.waitForFunction(() => location.pathname === "/repo/history", { timeout: 5000 }).catch(() => null);
@@ -1184,9 +1184,9 @@ try {
       where: location.pathname,
     }), mark);
     ok("Repositories → Open lands on that repository's History, even with another account's filter left on",
-      state.where === "/repo/history" && state.path === "/repos/argos" && state.account === "", JSON.stringify(state));
+      state.where === "/repo/history" && state.path === "/repos/atlas" && state.account === "", JSON.stringify(state));
     ok("  and reads it on all branches, not on a branch remembered from another repository",
-      state.pages.length > 0 && state.pages.every((p) => p === "/repos/argos --all"), JSON.stringify(state.pages));
+      state.pages.length > 0 && state.pages.every((p) => p === "/repos/atlas --all"), JSON.stringify(state.pages));
     await page.close();
   }
 

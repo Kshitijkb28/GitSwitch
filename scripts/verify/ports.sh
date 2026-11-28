@@ -142,7 +142,7 @@ if [ "$DOCKER_UP" = 1 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
   sleep 1
   ok "  and Docker no longer lists it" "$(docker ps -q --no-trunc | grep -c "$CID" || true)" "0"
   ok "an id that is not an id is refused before anything runs" "$(pinvoke ports_container_stop '{"id":"f50b929f94ba; rm -rf /","project":null}' | jqf error)" "is not a container id"
-  ok "  and so is a project name that is not one" "$(pinvoke ports_container_stop '{"id":"f50b929f94ba","project":"Argos; true"}' | jqf error)" "is not a Compose project name"
+  ok "  and so is a project name that is not one" "$(pinvoke ports_container_stop '{"id":"f50b929f94ba","project":"Atlas; true"}' | jqf error)" "is not a Compose project name"
 else
   echo "  SKIPPED: Docker is not running or the image $IMAGE is not present — the container checks need it"
 fi

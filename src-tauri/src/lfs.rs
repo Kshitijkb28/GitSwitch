@@ -856,7 +856,7 @@ mod tests {
 
     #[test]
     fn ls_files_separates_present_content_from_pointers() {
-        // The real argos output shape: 10-char oid, marker, path.
+        // The output shape seen in a real repository: 10-char oid, marker, path.
         let out = "a12c192097 - touchstones/Kong__insomnia_dataset.jsonl\n\
                    64217dadc2 * assets/logo.png\n\
                    b409503d27 - touchstones/expressjs__express_dataset.jsonl\n";
@@ -902,7 +902,7 @@ mod tests {
         assert!(summarise(true, true, 0, 0).contains("no files"));
         assert_eq!(summarise(true, true, 1, 0), "All 1 LFS file is present.");
         assert_eq!(summarise(true, true, 4, 0), "All 4 LFS files are present.");
-        // The argos case: every tracked file is still a stub.
+        // The atlas case: every tracked file is still a stub.
         let msg = summarise(true, true, 5, 5);
         assert!(msg.starts_with("5 of 5 LFS files are still a pointer stub"), "{}", msg);
         assert!(summarise(true, true, 5, 1).starts_with("1 of 5 LFS file is still"));
