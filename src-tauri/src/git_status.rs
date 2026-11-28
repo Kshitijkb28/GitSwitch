@@ -1003,6 +1003,15 @@ fn seconds_since(path: &Path) -> Option<u64> {
     modified.elapsed().ok().map(|d| d.as_secs())
 }
 
+/// Whether git refused a status because of a submodule whose `.git` leads
+/// to no repository (an interrupted download): the status inside it failed,
+/// its `.git` folder is not a repository, or its `.git` file names none.
+/// Git 2.56 words the last one "gitfile does not point to a valid
+/// repository"; before, it said "not a git repository".
+fn submodule_refused_status(stderr: &str) -> bool {
+    ["failed in submodule", "not a git repository", "gitfile does not point to a valid repository", "not recognized as a git repository"].iter().any(|m| stderr.contains(m))
+}
+
 /// Everything the Changes page needs about one repository, in one call.
 pub async fn repo_status(repo_path: &str) -> Result<RepoStatus, AppError> {
     repo_status_with(repo_path, true).await
@@ -1049,7 +1058,7 @@ async fn repo_status_with(repo_path: &str, measure_push: bool) -> Result<RepoSta
     // tree behind it) makes git refuse the whole status. The repository's own
     // status is still readable without looking inside the submodules — each
     // of those is measured on its own by the submodule list anyway.
-    if !status_out.ok() && (status_out.stderr.contains("failed in submodule") || status_out.stderr.contains("not a git repository")) {
+    if !status_out.ok() && submodule_refused_status(&status_out.stderr) {
         status_out = GitCmd::at(&repo).top_flag("--no-optional-locks").args(status_args("--ignore-submodules=all")).timeout(READ_TIMEOUT).run().await?;
     }
     if !status_out.ok() {
@@ -1507,6 +1516,22 @@ pub async fn commit_file_diff(repo_path: &str, sha: &str, path: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same interrupted download, as git 2.52 and git 2.56 refuse its
+    /// status, and the other ways a submodule's `.git` can lead nowhere.
+    #[test]
+    fn a_submodule_leading_nowhere_is_recognised_in_every_wording() {
+        for said in [
+            "fatal: not a git repository: sub/../.git/modules/victim",
+            "fatal: gitfile does not point to a valid repository: sub/.git",
+            "fatal: 'sub/.git' not recognized as a git repository",
+            "fatal: 'git status --porcelain=2' failed in submodule sub",
+        ] {
+            assert!(submodule_refused_status(said), "{}", said);
+        }
+        assert!(!submodule_refused_status("fatal: unable to read tree 0123456789abcdef"));
+        assert!(!submodule_refused_status(""));
+    }
 
     fn z(parts: &[&str]) -> Vec<u8> {
         let mut out = Vec::new();

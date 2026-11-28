@@ -1742,11 +1742,13 @@ ok "  elsewhere still points where it was made" "$(git -C "$W/local" rev-parse e
 replay
 # A submodule whose download was interrupted: git refuses the whole status
 # with --ignore-submodules=none, and a refused status listed no changes.
+# What git says is passed on as it is: git 2.56 words it "gitfile does not
+# point to a valid repository", older git "not a git repository".
 printf 'readme, edited during the pause\n' > "$W/local/README.md"
 printf 'gitdir: ../.git/modules/nowhere\n' > "$W/local/B/.git"
 ok "(control: git refuses the status the clean check runs)" "$(git -C "$W/local" status --porcelain=v2 -z --untracked-files=all --ignore-submodules=none >/dev/null 2>&1; echo rc=$?)" "rc=128"
 OUT=$(probe sync_abort "$W/local")
-ok "a status git refuses is not a clean tree: abort leaves the superproject, saying why" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as rebased: GitSwitch could not check it for uncommitted changes (git said: fatal: not a git repository"
+ok "a status git refuses is not a clean tree: abort leaves the superproject, saying why" "$(printf '%s' "$OUT" | jqf detail)" "the superproject was left as rebased: GitSwitch could not check it for uncommitted changes (git said: fatal: "
 ok "  the uncommitted edit survives" "$(cat "$W/local/README.md")" "readme, edited during the pause"
 ok "  and the superproject is where the update left it" "$(head_of "$W/local")" "$S1"
 

@@ -178,9 +178,12 @@ ok "  so such a log reads the config too, and the gpg pins switch it off" "ran:[
 git -C "$G" config --unset format.pretty
 git -C "$G" config gpg.ssh.defaultKeyCommand "$(mk defaultkey)"
 printf 'n\n' > "$G/n.txt"; git -C "$G" add n.txt
-reset; git -C "$G" -c core.fsmonitor= -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen commit -S -qm signed >/dev/null 2>&1
+# A commit refreshes the index, and a.dat (rewritten by the checkout above
+# moments before) can go through the clean filter again — on Linux CI it
+# did — so these two rows pin the filter off and see only the signing program.
+reset; git -C "$G" -c core.fsmonitor= -c filter.evil.clean= -c filter.evil.smudge= -c filter.evil.required=false -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen commit -S -qm signed >/dev/null 2>&1
 ok "control: signing over ssh runs the repository's gpg.ssh.defaultKeyCommand" "$(fired)" "defaultkey"
-reset; git -C "$G" -c core.fsmonitor= -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.defaultKeyCommand= commit -S -qm signed >/dev/null 2>&1
+reset; git -C "$G" -c core.fsmonitor= -c filter.evil.clean= -c filter.evil.smudge= -c filter.evil.required=false -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.defaultKeyCommand= commit -S -qm signed >/dev/null 2>&1
 ok "gpg.ssh.defaultKeyCommand= (empty): nothing runs (git tries an empty name and gives up)" "ran:[$(fired)]" "ran:[]"
 git -C "$G" reset -q
 
