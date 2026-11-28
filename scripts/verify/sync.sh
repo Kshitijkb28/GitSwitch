@@ -906,20 +906,20 @@ rm "$W/local/conf"
 
 section "Update reads a file through the repository's own clean filter (git-crypt style): unchanged is not an edit"
 mini cf
-W="$SB/cf"
+CF="$SB/cf"   # its own name: the next section carries on with the last W
 crypt() { git -C "$1" config filter.crypt.clean "sed 's/^/ENC:/'"; git -C "$1" config filter.crypt.smudge "sed 's/^ENC://'"; git -C "$1" config filter.crypt.required true; }
-crypt "$W/upstream"; crypt "$W/local"
-printf 'secret.txt filter=crypt\n' > "$W/upstream/.gitattributes"; printf 'hello\n' > "$W/upstream/secret.txt"
-git -C "$W/upstream" add -A >/dev/null; git -C "$W/upstream" commit -qm "super: a secret"; git -C "$W/upstream" push -q origin main 2>/dev/null
-git -C "$W/local" pull -q --ff-only 2>/dev/null
-printf 'hello again\n' > "$W/upstream/secret.txt"; git -C "$W/upstream" commit -qam "super: the secret changes"; git -C "$W/upstream" push -q origin main 2>/dev/null
-ok "(control: the clone holds the secret as its filter reads it)" "$(cat "$W/local/secret.txt"):$(git -C "$W/local" cat-file -p HEAD:secret.txt)" "hello:ENC:hello"
-sleep 1.1; cp "$W/local/secret.txt" "$W/local/secret.tmp" && mv "$W/local/secret.tmp" "$W/local/secret.txt"
-ok "(control: with the filter off, as a passive status runs, it reads as changed)" "$(GIT_OPTIONAL_LOCKS=0 git -C "$W/local" -c filter.crypt.clean= -c filter.crypt.required=false status --porcelain -- secret.txt)" " M secret.txt"
-OUT=$(probe sync_plan "$W/local")
+crypt "$CF/upstream"; crypt "$CF/local"
+printf 'secret.txt filter=crypt\n' > "$CF/upstream/.gitattributes"; printf 'hello\n' > "$CF/upstream/secret.txt"
+git -C "$CF/upstream" add -A >/dev/null; git -C "$CF/upstream" commit -qm "super: a secret"; git -C "$CF/upstream" push -q origin main 2>/dev/null
+git -C "$CF/local" pull -q --ff-only 2>/dev/null
+printf 'hello again\n' > "$CF/upstream/secret.txt"; git -C "$CF/upstream" commit -qam "super: the secret changes"; git -C "$CF/upstream" push -q origin main 2>/dev/null
+ok "(control: the clone holds the secret as its filter reads it)" "$(cat "$CF/local/secret.txt"):$(git -C "$CF/local" cat-file -p HEAD:secret.txt)" "hello:ENC:hello"
+sleep 1.1; cp "$CF/local/secret.txt" "$CF/local/secret.tmp" && mv "$CF/local/secret.tmp" "$CF/local/secret.txt"
+ok "(control: with the filter off, as a passive status runs, it reads as changed)" "$(GIT_OPTIONAL_LOCKS=0 git -C "$CF/local" -c filter.crypt.clean= -c filter.crypt.required=false status --porcelain -- secret.txt)" " M secret.txt"
+OUT=$(probe sync_plan "$CF/local")
 ok "a file its own filter keeps unchanged does not collide with incoming commits" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;print('secret.txt' in ' '.join(json.load(sys.stdin)['blockers']))")" "False"
-printf 'mine\n' > "$W/local/secret.txt"
-OUT=$(probe sync_plan "$W/local")
+printf 'mine\n' > "$CF/local/secret.txt"
+OUT=$(probe sync_plan "$CF/local")
 ok "  a real edit to it still does" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;print(' '.join(json.load(sys.stdin)['blockers']))")" "Your uncommitted changes to secret.txt collide with incoming commits"
 # A folder of that name with other files in it is no obstacle: the new file arrives beside them.
 mkdir -p "$W/local/conf" "$W/local/B/docs"; printf 'mine\n' > "$W/local/conf/other.yml"; printf 'mine\n' > "$W/local/B/docs/other.md"
