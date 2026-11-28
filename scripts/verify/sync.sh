@@ -853,9 +853,10 @@ for world in tj tk; do
   for n in one two; do printf '%s\n' "$n" >> "$W/upstream/A/A.txt"; git -C "$W/upstream/A" commit -qam "A: $n"; done; git -C "$W/upstream/A" push -q origin main 2>/dev/null
   ONE="$(git -C "$W/upstream/A" rev-parse HEAD~1)"; TWO="$(head_of "$W/upstream/A")"
   if [ "$world" = tj ]; then git -C "$W/upstream" config -f .gitmodules submodule.A.ignore all; git -C "$W/upstream" add .gitmodules; fi
-  git -C "$W/upstream" add A >/dev/null; git -C "$W/upstream" commit -qm "super: A at two"; git -C "$W/upstream" push -q origin main 2>/dev/null
+  # add -f: git 2.54 and later add a submodule set to ignore=all only when forced.
+  git -C "$W/upstream" add -f A >/dev/null; git -C "$W/upstream" commit -qm "super: A at two"; git -C "$W/upstream" push -q origin main 2>/dev/null
   git -C "$W/local" pull -q --ff-only 2>/dev/null; git -C "$W/local/A" fetch -q origin 2>/dev/null; git -C "$W/local/A" merge -q --ff-only "$TWO"
-  git -C "$W/local/A" reset -q --hard "$ONE"; git -C "$W/local" add A; git -C "$W/local" commit -qm "pin A back to one"
+  git -C "$W/local/A" reset -q --hard "$ONE"; git -C "$W/local" add -f A; git -C "$W/local" commit -qm "pin A back to one"
   # Set once the commit is made: an older git (2.34) lets this setting hide
   # the staged pointer from `git commit` itself, and no commit would be made.
   [ "$world" = tk ] && git -C "$W/local" config diff.ignoreSubmodules all
@@ -1320,11 +1321,14 @@ ok "a stop committed by hand is carried on, not called resolved into nothing" "$
 # Several pointer commits of mine, with upstream moving the pointer too: the
 # submodule is rebased once, and each commit records the rewritten copy of the
 # commit it pointed at. Fixture: A at a0; upstream adds u1 to A and bumps.
-multi_world() {  # multi_world <name> <n own A commits, each sealed by a pointer commit>
+multi_world() {  # multi_world <name> <n own A commits, each sealed by a pointer commit> [ignore-all]
   mini "$1" A
   local W="$SB/$1"
   printf 'u1\n' > "$W/upstream/A/up.txt"; git -C "$W/upstream/A" add -A >/dev/null; git -C "$W/upstream/A" commit -qm "A: u1"; git -C "$W/upstream/A" push -q origin main 2>/dev/null
-  git -C "$W/upstream" add A >/dev/null; git -C "$W/upstream" commit -qm "super: bump A to u1"; git -C "$W/upstream" push -q origin main 2>/dev/null
+  # ignore-all: upstream's bump also sets A to ignore=all, which git 2.54 and
+  # later honour in `git add` (only -f adds it), so the rebase meets it.
+  if [ "${3:-}" = ignore-all ]; then git -C "$W/upstream" config -f .gitmodules submodule.A.ignore all; git -C "$W/upstream" add .gitmodules; fi
+  git -C "$W/upstream" add -f A >/dev/null; git -C "$W/upstream" commit -qm "super: bump A to u1"; git -C "$W/upstream" push -q origin main 2>/dev/null
   local n
   for n in $(seq 1 "$2"); do
     printf 's%s\n' "$n" > "$W/local/A/s$n.txt"; git -C "$W/local/A" add -A >/dev/null; GIT_AUTHOR_DATE="2026-02-0${n}T10:00:00+0000" git -C "$W/local/A" commit -qm "A: s$n"
@@ -1347,6 +1351,17 @@ ok "  on A's rebased line, which contains upstream's commit" "$(git -C "$W/local
 ok "  the branch records where A is and nothing is off its recorded commit" "$(git -C "$W/local" rev-parse HEAD:A):$(git -C "$W/local" submodule status | grep -c '^[+-]' || true)" "$(head_of "$W/local/A"):0"
 ok "  every check passes, as previewed" "$(printf '%s' "$OUT" | jqf detail):$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print(all(d['sync']['verified'].values()))")" "As previewed: 4 commits of yours on top of 1 incoming.:True"
 ok "  and A's outcome says rebased" "$(printf '%s' "$OUT" | "$PY" -c "import sys,json;d=json.load(sys.stdin);print([(s['path'],s['action']) for s in d['sync']['submodules']])")" "[('A', 'rebased')]"
+
+section "The same with A set to ignore=all upstream: each pointer commit still records its copy"
+# Git 2.54 and later skip such a submodule in a plain `git add`; the update
+# stages the pointers it decided on with -f, so they are recorded all the same.
+multi_world p3i 3 ignore-all
+W="$SB/p3i"
+probe sync_plan "$W/local" >/dev/null
+OUT=$(probe sync_run "$W/local")
+ok "(ignore=all) the update finishes without a pause" "$(printf '%s' "$OUT" | jqf ok):$(subjects "$W/local" origin/main..HEAD)" "True:seal s3|seal s2|unrelated|seal s1|"
+ok "  each pointer commit records the copy of what it pointed at" "$(for c in HEAD~3 HEAD~1 HEAD; do subject_of "$W/local/A" "$(git -C "$W/local" rev-parse "$c:A")"; done | tr '\n' '|')" "A: s1|A: s2|A: s3|"
+ok "  and the branch records where A is" "$(git -C "$W/local" rev-parse HEAD:A)" "$(head_of "$W/local/A")"
 
 section "Two pointer commits: the first one's commit is already upstream (a twin), so that pointer commit has nothing left"
 multi_world pt 2
@@ -1657,6 +1672,11 @@ cat > "$LS/wrap/git-lfs" <<WRAP
 #!/bin/sh
 if [ "\$1" = "filter-process" ] || [ "\$1" = "smudge" ]; then
   parent="\$(ps -o args= -p \$PPID 2>/dev/null)"
+  # git can start the filter through sh -c, and Ubuntu's dash stays in
+  # between: then the git that asked for it is one further up.
+  case "\$parent" in
+    "/bin/sh -c "*|"sh -c "*) parent="\$(ps -o args= -p "\$(ps -o ppid= -p \$PPID 2>/dev/null | tr -d ' ')" 2>/dev/null)" ;;
+  esac
   case "\$parent" in
     *" rebase "*) echo "rebase progress=\${GIT_LFS_PROGRESS:-none}" >> "$LS/lfs-env.log" ;;
     *) echo "other(\$(printf '%s' "\$parent" | cut -c1-90)) \$1 progress=\${GIT_LFS_PROGRESS:-none}" >> "$LS/lfs-other.log" ;;

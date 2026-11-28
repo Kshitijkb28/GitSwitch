@@ -2583,9 +2583,11 @@ async fn commits_like(repo: &Path, key: &str, range: &str) -> Vec<String> {
 /// Stage `record` as the pointer of `path` — through `git add` when it is
 /// the submodule's checkout, exactly by id otherwise (a stop that is not the
 /// last of several pointer commits records an earlier commit of the line).
+/// `-f`: git 2.54 and later skip a submodule set to `ignore = all` in a plain
+/// `git add`, without an error, and the stop would stay unresolved.
 async fn stage_pointer(repo: &Path, path: &str, record: &str, sub_head: &str) -> Result<(), AppError> {
     let out = if same_oid(record, sub_head) {
-        g(repo).top_flag("--literal-pathspecs").args(["add", "--", path]).timeout(LOCAL_TIMEOUT).run().await?
+        g(repo).top_flag("--literal-pathspecs").args(["add", "-f", "--", path]).timeout(LOCAL_TIMEOUT).run().await?
     } else {
         g(repo).args(["update-index", "--cacheinfo", &format!("160000,{},{}", record, path)]).timeout(LOCAL_TIMEOUT).run().await?
     };
@@ -4217,7 +4219,9 @@ pub async fn record_pointers(repo_path: &str, only: Option<&[String]>) -> Result
         let message = if only.is_some() { "No submodule was named; nothing to record." } else { "Every submodule is at the commit this branch records." };
         return Ok(OpResult::refused(Refusal { code: "nothing-to-record".into(), message: message.into() }, status));
     }
-    let mut args = vec!["add", "--"];
+    // -f: these are submodules, and git 2.54 and later skip one set to
+    // `ignore = all` in a plain `git add` (the commit below records it anyway).
+    let mut args = vec!["add", "-f", "--"];
     args.extend(paths.iter().map(String::as_str));
     g(&repo).top_flag("--literal-pathspecs").args(args).timeout(LOCAL_TIMEOUT).text().await?;
     let msg = format!("Record submodule pointers: {}", paths.join(", "));
