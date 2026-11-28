@@ -298,7 +298,9 @@ pub fn cache_dir() -> Option<std::path::PathBuf> {
     under_home(dirs::cache_dir(), test_home(), &["AppData", "Local"])
 }
 
-/// The desktop folder.
+/// The desktop folder (only the Windows uninstall list, and the suites'
+/// tripwire, ask for it).
+#[cfg(any(windows, test))]
 pub fn desktop_dir() -> Option<std::path::PathBuf> {
     under_home(dirs::desktop_dir(), test_home(), &["Desktop"])
 }

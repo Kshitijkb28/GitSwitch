@@ -157,7 +157,7 @@ ok("  a tag must be the version every file carries", 'node scripts/release/versi
 ok(
     "  each platform attaches its installers' signatures, and latest.json is written once all are in",
     "includeUpdaterJson: false" in bj
-    and "release/bundle/**/*.sig" in bj
+    and "-path '*/release/bundle/*' -name '*.sig'" in bj
     and bool(re.search(r"\n  release-updater:\n(?:.*\n)*?    needs: \[build\]\n(?:.*\n)*?.*scripts/release/updater-manifest\.mjs(?:.*\n)*?.*--require windows-x86_64-nsis,windows-x86_64-msi,darwin-aarch64-app,darwin-x86_64-app,linux-x86_64-appimage,linux-x86_64-deb,linux-x86_64-rpm", wf)),
 )
 ok("  for every installer the bundle makes on each OS", conf.get("bundle", {}).get("targets") == "all")
