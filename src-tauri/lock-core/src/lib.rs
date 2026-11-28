@@ -45,7 +45,7 @@ pub const MAX_LABEL_CHARS: usize = 200;
 /// The release public key the Tauri updater trusts (`plugins.updater.pubkey`
 /// in tauri.conf.json): base64 of a whole minisign public-key file. Helper
 /// upgrades are anchored to it; a test in the app crate keeps the two in step.
-pub const RELEASE_PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZFMTg4N0QwRDhEMjkxN0UKUldSK2tkTFkwSWNZL2pab0ZSbjIxemg3VnRUTTd6K0U1VGFROVBsNGRkMnpjWHRaaGxPdkVybmIK";
+pub const RELEASE_PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4OUY0RDBFMjk1QzY1OUMKUldTY1pWd3BEazJmR0ZRYU8zd2ZJR0JGVVZ0aVNXUzZISjRoMm92cnhmTVZ5QVlPOUdGU1pjN3MK";
 
 /// Process exit codes of the helper. The app maps them to sentences.
 pub mod exit {
@@ -1294,5 +1294,21 @@ mod tests {
         // A garbage signature is refused, not panicked on.
         assert!(verify_minisign(RELEASE_PUBKEY_B64, b"data", "not a signature").is_err());
         assert!(verify_minisign("!!!", b"data", "x").is_err());
+    }
+
+    /// A signature the release key made (`tauri signer sign`, the way CI signs
+    /// the installers) verifies against the key every copy trusts, so the
+    /// public half here and the private half CI holds are one pair. When the
+    /// key is replaced, sign the same text with the new key and paste the
+    /// decoded `.sig` here.
+    #[test]
+    fn a_signature_made_with_the_release_key_verifies() {
+        const DATA: &[u8] = b"GitSwitch release key check\n";
+        const SIG: &str = "untrusted comment: signature from tauri secret key\n\
+            RUScZVwpDk2fGIm2oXYstXc24og6AktiKuyIqiDwUljRXjLjfHN2soio5VkIGBVCyv/3f9maKQjVkSy8RGvYCPUi0oSvtUXV7A0=\n\
+            trusted comment: timestamp:1795844859\tfile:data.txt\n\
+            TchIiHJRCL1Nkkc8hgZpG/CbMnsADXyA4dHysZgCFl6N0CaY4vHUBoHskvJKpRm0+o9h0rbXp6zRpLFJCE+mCA==\n";
+        assert_eq!(verify_minisign(RELEASE_PUBKEY_B64, DATA, SIG), Ok(()));
+        assert!(verify_minisign(RELEASE_PUBKEY_B64, b"GitSwitch release key check, changed\n", SIG).is_err());
     }
 }
