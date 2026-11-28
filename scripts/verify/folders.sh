@@ -83,10 +83,15 @@ BARE="$SB/publish-remote.git"; git init -q --bare "$BARE"
 OUT=$(pinvoke changes_push "{\"repoPath\":$(jstr "$PUB"),\"setUpstream\":true}")
 ok "Publish with no remote is refused as no-remote" "$(printf '%s' "$OUT" | v "(v.get('refusal') or {}).get('code')")" "no-remote"
 ok "  saying it is on no server yet, not sending you to the terminal" "$(printf '%s' "$OUT" | v "'terminal' not in v['refusal']['message'] and 'no remote to push to' in v['refusal']['message']")" "True"
-ok "a transport-helper address is refused" "$(pinvoke changes_add_remote "{\"repoPath\":$(jstr "$PUB"),\"url\":$(jstr "ext::sh -c touch% $SB/pwned")}" | err)" "transport helpers"
+# JSON goes into a variable first: inside "$(...)" as an argument, macOS's
+# bash 3.2 brace-expands {"a":1,"b":2} into two words.
+J="{\"repoPath\":$(jstr "$PUB"),\"url\":$(jstr "ext::sh -c touch% $SB/pwned")}"
+ok "a transport-helper address is refused" "$(pinvoke changes_add_remote "$J" | err)" "transport helpers"
 ok "  nothing ran and no remote was added" "ran=$([ -e "$SB/pwned" ] && echo yes || echo no) remotes=$(git -C "$PUB" remote | wc -l | tr -d ' ')" "ran=no remotes=0"
-ok "an address git could read as an option is refused" "$(pinvoke changes_add_remote "{\"repoPath\":$(jstr "$PUB"),\"url\":\"--upload-pack=touch x\"}" | err)" "isn't a repository address"
-ok "a token written into an https address is refused" "$(pinvoke changes_add_remote "{\"repoPath\":$(jstr "$PUB"),\"url\":\"https://me:ghp_x@github.com/me/app.git\"}" | err)" "token out of the address"
+J="{\"repoPath\":$(jstr "$PUB"),\"url\":\"--upload-pack=touch x\"}"
+ok "an address git could read as an option is refused" "$(pinvoke changes_add_remote "$J" | err)" "isn't a repository address"
+J="{\"repoPath\":$(jstr "$PUB"),\"url\":\"https://me:ghp_x@github.com/me/app.git\"}"
+ok "a token written into an https address is refused" "$(pinvoke changes_add_remote "$J" | err)" "token out of the address"
 OUT=$(pinvoke changes_add_remote "{\"repoPath\":$(jstr "$PUB"),\"url\":$(jstr "$SB/nothing-here.git")}")
 ok "an address with no repository behind it is checked first and not saved" "saved=$(printf '%s' "$OUT" | v "v['saved']") remotes=$(git -C "$PUB" remote | wc -l | tr -d ' ')" "saved=False remotes=0"
 ok "  saying there is no repository there" "$(printf '%s' "$OUT" | v "v['problem']")" "no repository at this address"
@@ -105,7 +110,8 @@ ok "the address of an empty repository is added as origin" "saved=$(printf '%s' 
 OUT=$(pinvoke changes_push "{\"repoPath\":$(jstr "$PUB"),\"setUpstream\":true}")
 ok "  then Publish lands there" "$(printf '%s' "$OUT" | v "v['ok']") $(git -C "$BARE" rev-parse main 2>/dev/null)" "True $(git -C "$PUB" rev-parse HEAD)"
 ok "  and main tracks origin/main from now on" "upstream=$(git -C "$PUB" rev-parse --abbrev-ref 'main@{upstream}')" "upstream=origin/main"
-ok "a repository that has a remote is never changed here" "$(pinvoke changes_add_remote "{\"repoPath\":$(jstr "$PUB"),\"url\":\"git@github.com:me/other.git\"}" | err | grep -c 'already has a remote') | $(git -C "$PUB" remote get-url origin)" "1 | $BARE"
+J="{\"repoPath\":$(jstr "$PUB"),\"url\":\"git@github.com:me/other.git\"}"
+ok "a repository that has a remote is never changed here" "$(pinvoke changes_add_remote "$J" | err | grep -c 'already has a remote') | $(git -C "$PUB" remote get-url origin)" "1 | $BARE"
 
 section "Change the address of a remote that was never reached"
 CHG="$SB/change"; mkdir -p "$CHG"
@@ -116,7 +122,8 @@ OUT=$(pinvoke changes_push "{\"repoPath\":$(jstr "$CHG"),\"setUpstream\":true}")
 ok "a push to an address with no repository says so" "$(printf '%s' "$OUT" | v "str(v['ok']) + ' ' + str('no repository at this address' in v['advice']['guidance'])")" "False True"
 ok "  and offers to change the address of that remote, never reached" "$(printf '%s' "$OUT" | v "str(v['advice']['action']) + ' ' + str(v['advice']['remote'])")" "change-remote origin"
 CUR=$(git -C "$CHG" remote get-url origin)
-ok "an address that changed meanwhile is never overwritten" "$(pinvoke changes_change_remote "{\"repoPath\":$(jstr "$CHG"),\"remote\":\"origin\",\"from\":\"git@github.com:someone/else.git\",\"url\":$(jstr "$CHGBARE")}" | err) | $(git -C "$CHG" remote get-url origin)" "changed meanwhile"
+J="{\"repoPath\":$(jstr "$CHG"),\"remote\":\"origin\",\"from\":\"git@github.com:someone/else.git\",\"url\":$(jstr "$CHGBARE")}"
+ok "an address that changed meanwhile is never overwritten" "$(pinvoke changes_change_remote "$J" | err) | $(git -C "$CHG" remote get-url origin)" "changed meanwhile"
 ok "  (still the old one)" "$(git -C "$CHG" remote get-url origin)" "$CUR"
 OUT=$(pinvoke changes_change_remote "{\"repoPath\":$(jstr "$CHG"),\"remote\":\"origin\",\"from\":$(jstr "$CUR"),\"url\":$(jstr "$SB/typo-again.git")}")
 ok "a new address with no repository behind it is not saved" "saved=$(printf '%s' "$OUT" | v "v['saved']") | $(git -C "$CHG" remote get-url origin)" "saved=False | $CUR"
@@ -124,7 +131,8 @@ OUT=$(pinvoke changes_change_remote "{\"repoPath\":$(jstr "$CHG"),\"remote\":\"o
 ok "an empty repository's address replaces it" "saved=$(printf '%s' "$OUT" | v "v['saved']") | $(git -C "$CHG" remote get-url origin)" "saved=True | $CHGBARE"
 OUT=$(pinvoke changes_push "{\"repoPath\":$(jstr "$CHG"),\"setUpstream\":true}")
 ok "  and Publish lands there" "$(printf '%s' "$OUT" | v "v['ok']") $(git -C "$CHGBARE" rev-parse main 2>/dev/null)" "True $(git -C "$CHG" rev-parse HEAD)"
-ok "a remote that has been pushed to is never changed here" "$(pinvoke changes_change_remote "{\"repoPath\":$(jstr "$CHG"),\"remote\":\"origin\",\"from\":$(jstr "$CHGBARE"),\"url\":$(jstr "$BARE")}" | err)" "has been fetched from or pushed to"
+J="{\"repoPath\":$(jstr "$CHG"),\"remote\":\"origin\",\"from\":$(jstr "$CHGBARE"),\"url\":$(jstr "$BARE")}"
+ok "a remote that has been pushed to is never changed here" "$(pinvoke changes_change_remote "$J" | err)" "has been fetched from or pushed to"
 ok "  (still the address it was pushed to)" "$(git -C "$CHG" remote get-url origin)" "$CHGBARE"
 
 section "Create the repository on GitHub, then publish (a fake GitHub; github.com is never reached)"

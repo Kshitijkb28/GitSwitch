@@ -305,7 +305,10 @@ passive_row "Auto Assign scan of the parent folder"              scan_repos     
 passive_row "Find repositories over the parent folder"           find_unlisted_repos      "{\"scanId\":\"hostile\",\"extraRoots\":[$(jstr "$SB")]}" "$SB"
 # The marker of the credential lookup row is only meaningful if the lookup
 # reached `credential fill`: it must have, over https.
-ok "  (the lookup reached git's credential protocol)" "$(pcall changes_push_identity "{\"repoPath\":$P,\"refresh\":false}")" "https-credential"
+# JSON goes into a variable first: inside "$(...)" as an argument, macOS's
+# bash 3.2 brace-expands {"a":1,"b":2} into two words.
+J="{\"repoPath\":$P,\"refresh\":false}"
+ok "  (the lookup reached git's credential protocol)" "$(pcall changes_push_identity "$J")" "https-credential"
 
 # Commit Audit: a planted repository under a profile folder, with a commit
 # whose author is not the profile's (lab 2, GIT-B-01).
@@ -369,7 +372,8 @@ git -C "$T" update-index --add --cacheinfo "160000,$(git -C "$T/--cached" rev-pa
 git -C "$T/--cached" config filter.subevil.clean "$(mk dashclean filter)"
 dashdirty() { sleep 1.1; cp "$T/--cached/f.dat" "$T/--cached/f.dat.tmp" && mv "$T/--cached/f.dat.tmp" "$T/--cached/f.dat"; }
 dashdirty; passive_row "Submodules: the Changes diff of a submodule at the path --cached" changes_file_diff "{\"repoPath\":$PT,\"path\":\"--cached\",\"staged\":false,\"untracked\":false}" "$T"
-ok "  (the diff answered)" "$(pcall changes_file_diff "{\"repoPath\":$PT,\"path\":\"--cached\",\"staged\":false,\"untracked\":false}" | jqf ok)" "True"
+J="{\"repoPath\":$PT,\"path\":\"--cached\",\"staged\":false,\"untracked\":false}"
+ok "  (the diff answered)" "$(pcall changes_file_diff "$J" | jqf ok)" "True"
 dashdirty; reset; GIT_OPTIONAL_LOCKS=0 git -C "$T" diff --ignore-submodules=none -- --cached >/dev/null 2>&1
 ok "control: plain git diff --ignore-submodules=none -- --cached runs that submodule's own clean filter" "$(fired)" "dashclean"
 # The Changes diff names its path as `:(literal)<path>`: a file named `x[y]`
@@ -390,12 +394,14 @@ ok "GIT_LITERAL_PATHSPECS=1 inherited: the Changes diff of a changed file still 
 ok "control: GIT_LITERAL_PATHSPECS=1 git diff -- ':(literal)a.txt' is empty" "$([ -z "$(GIT_LITERAL_PATHSPECS=1 git -C "$G" diff -- ':(literal)a.txt')" ] && echo empty || echo shown)" "empty"
 # L2: the switch is removed from every command, not only the Changes diff.
 GFILES="$(git -C "$G" rev-parse HEAD)"
-ok "GIT_LITERAL_PATHSPECS=1 inherited: History's diff of a file in a commit shows it" "$(GIT_LITERAL_PATHSPECS=1 pcall history_commit_file_diff "{\"repoPath\":$PG,\"hash\":\"$GFILES\",\"path\":\"a.txt\"}")" "+one"
+J="{\"repoPath\":$PG,\"hash\":\"$GFILES\",\"path\":\"a.txt\"}"
+ok "GIT_LITERAL_PATHSPECS=1 inherited: History's diff of a file in a commit shows it" "$(GIT_LITERAL_PATHSPECS=1 pcall history_commit_file_diff "$J")" "+one"
 GIT_LITERAL_PATHSPECS=1 pcall changes_stage "{\"repoPath\":$PG,\"paths\":[\"x[y]\"]}" >/dev/null
 ok "  and Stage of x[y] stages that file, not xy" "$(git -C "$G" diff --cached --name-only | tr '\n' ' ')" "x[y] "
 git -C "$G" reset -q
 printf 'u\n' > "$G/new.txt"; git -C "$G" stash -u -q
-ok "  and a stashed new file's diff shows it" "$(GIT_LITERAL_PATHSPECS=1 pcall changes_stash_file_diff "{\"repoPath\":$PG,\"index\":0,\"path\":\"new.txt\"}")" "+u"
+J="{\"repoPath\":$PG,\"index\":0,\"path\":\"new.txt\"}"
+ok "  and a stashed new file's diff shows it" "$(GIT_LITERAL_PATHSPECS=1 pcall changes_stash_file_diff "$J")" "+u"
 ok "control: with GIT_ICASE_PATHSPECS=1, git --literal-pathspecs dies" "$(GIT_ICASE_PATHSPECS=1 git -C "$G" --literal-pathspecs ls-files -- a.txt 2>&1)" "incompatible"
 
 # A submodule folder git cannot open as a repository of its own (an empty
@@ -445,8 +451,10 @@ PD="$(jstr "$DS")"
 passive_row "diff.submodule=diff: the Changes diff of the submodule"  changes_file_diff        "{\"repoPath\":$PD,\"path\":\"sub\",\"staged\":false,\"untracked\":false}" "$DS"
 passive_row "diff.submodule=diff: the History file diff of the gitlink" history_commit_file_diff "{\"repoPath\":$PD,\"hash\":\"$DSC\",\"path\":\"sub\"}" "$DS"
 passive_row "diff.submodule=diff: the stash file diff of the gitlink"   changes_stash_file_diff  "{\"repoPath\":$PD,\"index\":0,\"path\":\"sub\"}" "$DS"
-ok "  (the History file diff is the submodule's commit line)" "$(pcall history_commit_file_diff "{\"repoPath\":$PD,\"hash\":\"$DSC\",\"path\":\"sub\"}")" "Subproject commit"
-ok "  (the stash file diff is too)" "$(pcall changes_stash_file_diff "{\"repoPath\":$PD,\"index\":0,\"path\":\"sub\"}")" "Subproject commit"
+J="{\"repoPath\":$PD,\"hash\":\"$DSC\",\"path\":\"sub\"}"
+ok "  (the History file diff is the submodule's commit line)" "$(pcall history_commit_file_diff "$J")" "Subproject commit"
+J="{\"repoPath\":$PD,\"index\":0,\"path\":\"sub\"}"
+ok "  (the stash file diff is too)" "$(pcall changes_stash_file_diff "$J")" "Subproject commit"
 reset; GIT_OPTIONAL_LOCKS=0 git -C "$DS" diff -- sub >/dev/null 2>&1
 ok "control: plain git diff -- sub runs the submodule's own diff.external" "$(fired)" "subexternal"
 
@@ -473,7 +481,8 @@ PP="$(jstr "$PC")"
 passive_row "Partial clone: the Changes status"              changes_repo_status      "{\"repoPath\":$PP}" "$PC"
 passive_row "Partial clone: the Changes diff"                changes_file_diff        "{\"repoPath\":$PP,\"path\":\"f.txt\",\"staged\":false,\"untracked\":false}" "$PC"
 passive_row "Partial clone: the History file diff"           history_commit_file_diff "{\"repoPath\":$PP,\"hash\":\"$PCOLD\",\"path\":\"f.txt\"}" "$PC"
-ok "  (refused, naming the key)" "$(pcall changes_file_diff "{\"repoPath\":$PP,\"path\":\"f.txt\",\"staged\":false,\"untracked\":false}")" "partial clone whose own settings name core.sshCommand"
+J="{\"repoPath\":$PP,\"path\":\"f.txt\",\"staged\":false,\"untracked\":false}"
+ok "  (refused, naming the key)" "$(pcall changes_file_diff "$J")" "partial clone whose own settings name core.sshCommand"
 # The History page passes such a refusal on: an error saying why, never an
 # empty history with no word.
 reset; out="$(pcall history_page "{\"repoPath\":$PP,\"rev\":\"HEAD\",\"offset\":0,\"limit\":50}")"
