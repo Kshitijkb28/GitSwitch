@@ -49,14 +49,7 @@ pub fn parse_ssh_g(alias: &str, out: &str) -> SshHost {
     h
 }
 
-fn expand_tilde(p: &str) -> String {
-    if let Some(rest) = p.strip_prefix("~/") {
-        if let Some(home) = dirs::home_dir() {
-            return home.join(rest).to_string_lossy().to_string();
-        }
-    }
-    p.to_string()
-}
+use crate::paths::expand_tilde;
 
 /// Ask ssh, cached for a minute per alias: the Doctor asks for every remote of
 /// every repository, and the answer only changes when ~/.ssh/config does.

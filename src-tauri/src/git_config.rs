@@ -24,7 +24,7 @@ pub(crate) fn git_home() -> PathBuf {
             return PathBuf::from(u);
         }
     }
-    dirs::home_dir().unwrap_or_default()
+    crate::paths::home_dir().unwrap_or_default()
 }
 
 fn get_gitconfig_path() -> PathBuf {

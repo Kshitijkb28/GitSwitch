@@ -382,7 +382,7 @@ pub(crate) mod tests {
                     (Ok(b), Ok(p), Ok(k)) => (b, p, k),
                     _ => return reply_err("bundle, pid and keep_data are needed".to_string()),
                 };
-                let app = crate::uninstall::macos_removal(&std::path::Path::new(&bundle).join("Contents").join("MacOS").join("gitswitch"), &dirs::home_dir().unwrap_or_default());
+                let app = crate::uninstall::macos_removal(&std::path::Path::new(&bundle).join("Contents").join("MacOS").join("gitswitch"), &crate::paths::home_dir().unwrap_or_default());
                 let remove = if keep_data { Vec::new() } else { crate::uninstall::data_folders() };
                 reply(crate::uninstall::start_remover(pid, &remove, &app).map(|p| p.to_string_lossy().to_string()))
             }
@@ -609,6 +609,24 @@ pub(crate) mod tests {
                     Ok(p) => emit(&p),
                     Err(e) => emit_err(e),
                 }
+            }
+            // Every home and data folder this build would use: lib.sh's
+            // verify_sandboxed stops a suite unless each lies in its sandbox.
+            "sandbox_paths" => {
+                let mut list = vec![
+                    ("home", crate::paths::home_dir()),
+                    ("data", crate::paths::data_dir()),
+                    ("config", crate::paths::config_dir()),
+                    ("local data", crate::paths::local_data_dir()),
+                    ("cache", crate::paths::cache_dir()),
+                    ("desktop", crate::paths::desktop_dir()),
+                    ("git home", Some(crate::git_config::git_home())),
+                    // The system's store has no folder: named so it can never pass.
+                    ("credentials", Some(crate::credentials::store_dir().unwrap_or_else(|| "the system keychain".into()))),
+                ];
+                list.extend(crate::uninstall::data_folders().into_iter().map(|p| ("app data", Some(p))));
+                let v: Vec<serde_json::Value> = list.into_iter().map(|(what, p)| serde_json::json!({"what": what, "path": p.map(|p| p.to_string_lossy().to_string())})).collect();
+                emit(&v);
             }
             // --- Changes page ---
             "status" => match git_status::repo_status(&repo()).await {

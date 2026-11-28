@@ -173,7 +173,7 @@ fn default_place() -> Option<Place> {
     } else if cfg!(target_os = "macos") {
         crate::paths::home_dir().map(|h| Place::File(h.join("Library").join("LaunchAgents").join(file_name())))
     } else {
-        dirs::config_dir().map(|c| Place::File(c.join("autostart").join(file_name())))
+        crate::paths::config_dir().map(|c| Place::File(c.join("autostart").join(file_name())))
     }
 }
 

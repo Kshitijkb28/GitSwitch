@@ -132,7 +132,7 @@ async fn command_exists(bin: &str) -> bool {
 }
 
 fn home() -> PathBuf {
-    dirs::home_dir().unwrap_or_default()
+    crate::paths::home_dir().unwrap_or_default()
 }
 
 /// Environment-level checks: tooling, ssh config, gitconfig hygiene.

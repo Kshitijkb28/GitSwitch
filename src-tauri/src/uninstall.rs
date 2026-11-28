@@ -92,11 +92,11 @@ fn platform() -> &'static str {
 /// ever deleted.
 pub(crate) fn data_folders() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
-    for base in [crate::paths::data_dir(), dirs::data_local_dir(), dirs::cache_dir(), dirs::config_dir()].into_iter().flatten() {
+    for base in [crate::paths::data_dir(), crate::paths::local_data_dir(), crate::paths::cache_dir(), crate::paths::config_dir()].into_iter().flatten() {
         out.push(base.join(ID));
     }
     if cfg!(target_os = "macos") {
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = crate::paths::home_dir() {
             let lib = home.join("Library");
             out.push(lib.join("WebKit").join(ID));
             out.push(lib.join("HTTPStorages").join(ID));
@@ -195,7 +195,7 @@ fn this_app() -> AppRemoval {
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     let exe = PathBuf::from(crate::push_lock::strip_verbatim(&exe.to_string_lossy()));
     if cfg!(target_os = "macos") {
-        macos_removal(&exe, &dirs::home_dir().unwrap_or_default())
+        macos_removal(&exe, &crate::paths::home_dir().unwrap_or_default())
     } else if cfg!(windows) {
         windows_removal(&exe)
     } else {
@@ -514,10 +514,10 @@ pub fn finish(keep_data: bool) -> Result<FinishReport, AppError> {
 /// file and the default-application line naming it go with it.
 fn forget_appimage_handler() {
     let Some(name) = std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| format!("{}-handler.desktop", n.to_string_lossy()))) else { return };
-    if let Some(dir) = dirs::data_dir() {
+    if let Some(dir) = crate::paths::data_dir() {
         let _ = std::fs::remove_file(dir.join("applications").join(&name));
     }
-    if let Some(list) = dirs::config_dir().map(|d| d.join("mimeapps.list")) {
+    if let Some(list) = crate::paths::config_dir().map(|d| d.join("mimeapps.list")) {
         if let Ok(text) = std::fs::read_to_string(&list) {
             let kept: Vec<&str> = text.lines().filter(|l| !l.contains(&name)).collect();
             let _ = std::fs::write(&list, format!("{}\n", kept.join("\n")));
