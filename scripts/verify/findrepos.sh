@@ -117,12 +117,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers()
         self.wfile.write(data)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 API_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/api-port" ] && break; sleep 0.5; done
 API="http://127.0.0.1:$(cat "$SB/api-port")"
 M=$( unset GH_TOKEN GITHUB_TOKEN; PATH="$GHB:$PATH" GITSWITCH_GITHUB_API="$API" pinvoke repo_access_matrix '{"scanId":"m1","repos":["me-home/mine","acme/tool","bigorg/sso","ME-HOME/mine"]}' )
 cellof() { printf '%s' "$M" | "$PY" -c 'import sys,json; c=json.load(sys.stdin)["value"]["access"].get(sys.argv[1],{}).get(sys.argv[2]); print("none" if c is None else (c["state"], c["push"], c["private"]) if c["state"]!="unknown" else ("unknown", c["why"]))' "$1" "$2"; }

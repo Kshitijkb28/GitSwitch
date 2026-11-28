@@ -507,12 +507,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
         self.wfile.write(body)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 EMAILS_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/emails-api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/emails-api-port" ] && break; sleep 0.5; done
 EAPI="http://127.0.0.1:$(cat "$SB/emails-api-port")"
 OUT=$(GITSWITCH_GITHUB_API="$EAPI" pinvoke verify_github_token '{"token":"t-scoped"}')
 ok "the primary verified address comes back" "$(printf '%s' "$OUT" | jqf value.primary_email)" "me@home.test"
@@ -753,12 +754,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers()
         self.wfile.write(data)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 ACC_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/acc-api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/acc-api-port" ] && break; sleep 0.5; done
 ACC_API="http://127.0.0.1:$(cat "$SB/acc-api-port")"
 accx() { ( unset SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN; PATH="$AB:$PATH" GITSWITCH_SSH_CONFIG="$SB/acc-sshcfg" GITSWITCH_GITHUB_API="$ACC_API" pinvoke "$@" ); }
 D=$(accx doctor_check_repo_access '{}')

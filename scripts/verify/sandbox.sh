@@ -522,12 +522,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
         self.wfile.write(body)
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 SIZE_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/size-api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/size-api-port" ] && break; sleep 0.5; done
 SIZE_API="http://127.0.0.1:$(cat "$SB/size-api-port")"
 size_of() {
   local j; j="$("$PY" -c 'import json,sys;print(json.dumps({"url":sys.argv[1]}))' "$1")"
@@ -616,7 +617,7 @@ while True:
     c, _ = s.accept(); time.sleep(3600)
 PYSRV
 STUCK_PID=$!
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/stuck-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/stuck-port" ] && break; sleep 0.5; done
 PORT="$(cat "$SB/stuck-port")"
 git -C "$SB/net-stuck" remote set-url origin "git://127.0.0.1:$PORT/net.git"
 T0=$(date +%s); OUT=$(GITSWITCH_STALL_SECS=3 probe pull "$SB/net-stuck" "ff-only"); T1=$(date +%s)

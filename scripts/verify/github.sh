@@ -171,13 +171,14 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_PUT(self): self.handle_any("PUT")
     def do_DELETE(self): self.handle_any("DELETE")
     def log_message(self, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+import socketserver  # not HTTPServer: it first looks up 127.0.0.1's host name, which took seconds on a macOS runner
+srv = socketserver.TCPServer(("127.0.0.1", 0), H)
 print(srv.server_address[1], flush=True)
 srv.serve_forever()
 PYAPI
 API_PID=$!
 trap '{ kill "$API_PID" && wait "$API_PID"; } 2>/dev/null' EXIT
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/api-port" ] && break; sleep 0.5; done
+for i in $(seq 60); do [ -s "$SB/api-port" ] && break; sleep 0.5; done
 export GITSWITCH_GITHUB_API="http://127.0.0.1:$(cat "$SB/api-port")"
 
 # gh <command> <json>: the command's {"ok", "value"|"error"} answer.
