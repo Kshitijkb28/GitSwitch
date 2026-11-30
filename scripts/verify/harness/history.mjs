@@ -1087,6 +1087,44 @@ try {
     await page.close();
   }
   {
+    // A long history scrolls the page. In a wide window the branches stay in view beside it:
+    // they used to scroll away with the commits, cut off at the top over an empty column.
+    const many = [BRANCHES[0], ...Array.from({ length: 40 }, (_, i) => ({ ...BRANCHES[1], name: `topic/${i}` }))];
+    const commits = Array.from({ length: 50 }, (_, i) => ({
+      ...HISTORY_PAGE.commits[1],
+      hash: `${i + 1}`.padStart(40, "f"),
+      short: `${i + 1}`.padStart(7, "f"),
+      parents: [],
+      subject: `Commit number ${i + 1}`,
+    }));
+    const page = await open({ branches: many, historyPage: { ...HISTORY_PAGE, commits, total: 50 }, width: 1600 });
+    await page.waitForFunction(() => document.querySelectorAll('button[title^="topic/"]').length > 0 && document.body.innerText.includes("Commit number 50"), { timeout: 4000 }).catch(() => null);
+    const where = async (to) => {
+      await page.evaluate((to) => { const m = document.querySelector("main"); m.scrollTop = to === "end" ? m.scrollHeight : to; }, to);
+      await sleep(200);
+      return page.evaluate(() => {
+        const m = document.querySelector("main");
+        const card = document.querySelector('button[title^="topic/"]')?.closest(".rounded-xl");
+        const list = document.querySelector('button[title^="topic/"]')?.parentElement;
+        const r = card?.getBoundingClientRect();
+        const l = list?.getBoundingClientRect();
+        return { scrolled: Math.round(m.scrollTop), top: Math.round(r?.top ?? NaN), bottom: Math.round(r?.bottom ?? NaN), listBottom: Math.round(l?.bottom ?? NaN), listH: Math.round(l?.height ?? 0), h: innerHeight };
+      });
+    };
+    const end = await where("end");
+    ok("scrolled to the end of a long history, the branches card is still on screen",
+      end.scrolled > 300 && end.top >= 0 && end.bottom <= end.h, JSON.stringify(end));
+    ok("  and its list uses the window's height, not a short box",
+      end.listH > 26 * 16 && end.listBottom <= end.h, JSON.stringify(end));
+    const mid = await where(Math.round(end.scrolled / 2));
+    ok("  halfway down it is on screen too", mid.top >= 0 && mid.bottom <= mid.h, JSON.stringify(mid));
+    // The terminal drawer covers the bottom of the window; App sets --gs-covered to its height.
+    await page.evaluate(() => document.querySelector("main").style.setProperty("--gs-covered", "300px"));
+    const drawer = await where("end");
+    ok("  with the terminal drawer open, the card ends above it", drawer.top >= 0 && drawer.bottom <= drawer.h - 300, JSON.stringify(drawer));
+    await page.close();
+  }
+  {
     // GitSwitch's backups sit under a closed "Backups (n)", not among the branches.
     const backup = { ...BRANCHES[1], name: "gitswitch-before-update-20261008-120000", is_backup: true, last_subject: "Tidy the settings page" };
     const page = await open({ branches: [...BRANCHES, backup] });

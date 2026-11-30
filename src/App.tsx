@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Routes, Route, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
@@ -183,7 +183,9 @@ function App() {
 
       <main
         className="flex-1 min-w-0 overflow-y-auto p-6"
-        style={consoleOpen ? { paddingBottom: consoleHeight + 24 } : undefined}
+        // --gs-covered: how much of the window the terminal drawer covers, for panels that
+        // stay pinned on screen while the page scrolls (the History tab's branches).
+        style={consoleOpen ? ({ paddingBottom: consoleHeight + 24, "--gs-covered": `${consoleHeight}px` } as CSSProperties) : undefined}
       >
         <Routes>
           <Route path="/" element={<Dashboard />} />
