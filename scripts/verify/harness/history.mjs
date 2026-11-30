@@ -1087,8 +1087,9 @@ try {
     await page.close();
   }
   {
-    // A long history scrolls the page. In a wide window the branches stay in view beside it:
-    // they used to scroll away with the commits, cut off at the top over an empty column.
+    // A long history in a wide window: the branches and the commits each scroll inside their
+    // own box, and the two boxes are as tall as the window. The page used to scroll instead,
+    // taking the branches away with the commits and leaving an empty column under them.
     const many = [BRANCHES[0], ...Array.from({ length: 40 }, (_, i) => ({ ...BRANCHES[1], name: `topic/${i}` }))];
     const commits = Array.from({ length: 50 }, (_, i) => ({
       ...HISTORY_PAGE.commits[1],
@@ -1097,32 +1098,59 @@ try {
       parents: [],
       subject: `Commit number ${i + 1}`,
     }));
-    const page = await open({ branches: many, historyPage: { ...HISTORY_PAGE, commits, total: 50 }, width: 1600 });
-    await page.waitForFunction(() => document.querySelectorAll('button[title^="topic/"]').length > 0 && document.body.innerText.includes("Commit number 50"), { timeout: 4000 }).catch(() => null);
-    const where = async (to) => {
-      await page.evaluate((to) => { const m = document.querySelector("main"); m.scrollTop = to === "end" ? m.scrollHeight : to; }, to);
-      await sleep(200);
-      return page.evaluate(() => {
-        const m = document.querySelector("main");
-        const card = document.querySelector('button[title^="topic/"]')?.closest(".rounded-xl");
-        const list = document.querySelector('button[title^="topic/"]')?.parentElement;
-        const r = card?.getBoundingClientRect();
-        const l = list?.getBoundingClientRect();
-        return { scrolled: Math.round(m.scrollTop), top: Math.round(r?.top ?? NaN), bottom: Math.round(r?.bottom ?? NaN), listBottom: Math.round(l?.bottom ?? NaN), listH: Math.round(l?.height ?? 0), h: innerHeight };
-      });
-    };
-    const end = await where("end");
-    ok("scrolled to the end of a long history, the branches card is still on screen",
-      end.scrolled > 300 && end.top >= 0 && end.bottom <= end.h, JSON.stringify(end));
-    ok("  and its list uses the window's height, not a short box",
-      end.listH > 26 * 16 && end.listBottom <= end.h, JSON.stringify(end));
-    const mid = await where(Math.round(end.scrolled / 2));
-    ok("  halfway down it is on screen too", mid.top >= 0 && mid.bottom <= mid.h, JSON.stringify(mid));
+    const first = { ...HISTORY_PAGE, commits, total: 120, offset: 0, has_more: true };
+    const measure = (page) => page.evaluate(() => {
+      const main = document.querySelector("main");
+      const branchList = document.querySelector('button[title^="topic/"]')?.parentElement;
+      const commitList = [...document.querySelectorAll("button")].find((b) => b.innerText.includes("Commit number "))?.parentElement;
+      const card = (el) => el?.closest(".rounded-xl")?.getBoundingClientRect();
+      const row = commitList?.closest(".rounded-xl")?.parentElement?.parentElement?.getBoundingClientRect();
+      const scrolls = (el) => !!el && el.scrollHeight > el.clientHeight + 4;
+      return {
+        page: Math.round(main.scrollTop), pageMax: main.scrollHeight - main.clientHeight, h: innerHeight,
+        rowH: Math.round(row?.height ?? 0), rowBottom: Math.round(row?.bottom ?? NaN),
+        branchBottom: Math.round(card(branchList)?.bottom ?? NaN), commitBottom: Math.round(card(commitList)?.bottom ?? NaN),
+        list: Math.round(commitList?.scrollTop ?? -1), listTop: Math.round(commitList?.getBoundingClientRect().top ?? NaN),
+        listScrolls: scrolls(commitList), branchScrolls: scrolls(branchList),
+      };
+    });
+    const ready = (page) => page.waitForFunction(() => document.querySelectorAll('button[title^="topic/"]').length > 0 && document.body.innerText.includes("Commit number 50"), { timeout: 4000 }).catch(() => null);
+    const page = await open({ branches: many, historyPage: first, width: 1600 });
+    await ready(page);
+    const top = await measure(page);
+    ok("a long history in a wide window: the two boxes are as tall as the window", Math.abs(top.rowH - (top.h - 48)) <= 2, JSON.stringify(top));
+    ok("  the commits and the branches each scroll inside their own box", top.listScrolls && top.branchScrolls, JSON.stringify(top));
+    ok("  the branch box reaches as far down as the commits box (no empty column)", Math.abs(top.branchBottom - top.commitBottom) <= 2, JSON.stringify(top));
+    // The wheel over the commits: the page moves first, until both boxes are on screen.
+    await page.mouse.move(1000, top.listTop + 40);
+    await page.mouse.wheel({ deltaY: 120 });
+    await sleep(300);
+    const once = await measure(page);
+    ok("  scrolling down over the commits first moves the page, not the list", once.page > 0 && once.list === 0, JSON.stringify(once));
+    for (let i = 0; i < 12; i++) { await page.mouse.wheel({ deltaY: 200 }); await sleep(60); }
+    await sleep(400);
+    const after = await measure(page);
+    ok("  then the page stops with both boxes on screen and the commits scroll inside theirs",
+      after.page >= after.pageMax - 1 && after.rowBottom <= after.h - 23 && after.list > 0, JSON.stringify(after));
+    // A new page of commits starts at its top, not where the last one was scrolled to.
+    await page.evaluate((p) => { window.__PAGES__ = { 50: { ...p, offset: 50 } }; }, first);
+    await (await button(page, "Next")).click();
+    await page.waitForFunction(() => document.body.innerText.includes("Page 2 of 3"), { timeout: 4000 }).catch(() => null);
+    await sleep(300);
+    const next = await measure(page);
+    ok("  Next shows the new page from its first commit", next.list === 0 && (await text(page)).includes("Page 2 of 3"), JSON.stringify(next));
     // The terminal drawer covers the bottom of the window; App sets --gs-covered to its height.
     await page.evaluate(() => document.querySelector("main").style.setProperty("--gs-covered", "300px"));
-    const drawer = await where("end");
-    ok("  with the terminal drawer open, the card ends above it", drawer.top >= 0 && drawer.bottom <= drawer.h - 300, JSON.stringify(drawer));
+    await sleep(200);
+    const drawer = await measure(page);
+    ok("  with the terminal drawer open, the boxes end above it", Math.abs(drawer.rowH - (drawer.h - 48 - 300)) <= 2, JSON.stringify(drawer));
     await page.close();
+    // Narrow windows stack the boxes, and the page scrolls as before.
+    const narrow = await open({ branches: many, historyPage: first, width: 900 });
+    await ready(narrow);
+    const n = await measure(narrow);
+    ok("in a narrow window the commits are not boxed in: the page scrolls them", !n.listScrolls && n.rowH > n.h, JSON.stringify(n));
+    await narrow.close();
   }
   {
     // GitSwitch's backups sit under a closed "Backups (n)", not among the branches.

@@ -504,6 +504,34 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
   const q = branchQuery.trim().toLowerCase();
   const filteredBranches = q ? visibleBranches.filter((b) => b.name.toLowerCase().includes(q)) : visibleBranches;
   useEffect(() => setBranchShown(BRANCH_PAGE), [branchQuery, showRemote, repo]);
+
+  // In a wide window the branches and the commits each scroll inside their own box,
+  // and the two boxes are as tall as the window. A new page of commits starts at its top.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [page, offset]);
+  // Scrolling down over the boxes first brings them fully into view (the page moves
+  // until their bottoms are on screen), then scrolls inside them, so the end of a
+  // list and the page buttons are never off screen while it scrolls.
+  useEffect(() => {
+    const row = rowRef.current;
+    const main = row?.closest("main");
+    if (!row || !main) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY <= 0 || e.ctrlKey || !window.matchMedia("(min-width: 64rem)").matches) return;
+      const visibleBottom = main.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(main).paddingBottom) || 0);
+      const hidden = row.getBoundingClientRect().bottom - visibleBottom;
+      if (hidden <= 1) return;
+      e.preventDefault();
+      const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * main.clientHeight : e.deltaY;
+      main.scrollTop += Math.min(hidden, step);
+    };
+    row.addEventListener("wheel", onWheel, { passive: false });
+    return () => row.removeEventListener("wheel", onWheel);
+  }, [repo, visible]);
+
   const totalPages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
 
@@ -613,12 +641,15 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
       )}
 
       {repo && (
-        <div className="flex flex-col lg:flex-row gap-6 min-w-0">
+        // Wide windows: as tall as the window (less the page's padding and the terminal
+        // drawer, which App passes on as --gs-covered); each box scrolls inside itself.
+        <div
+          ref={rowRef}
+          className="flex flex-col lg:flex-row gap-6 min-w-0 lg:h-[calc(100vh_-_3rem_-_var(--gs-covered,0px))] lg:min-h-[28rem]"
+        >
           {/* ---------------- branches ---------------- */}
-          {/* In a wide window this column stays pinned while a long history scrolls the page,
-              and the branch list grows to the window's height (minus the terminal drawer). */}
-          <div className="w-full lg:w-72 shrink-0 space-y-3 lg:sticky lg:top-6 lg:self-start lg:flex lg:flex-col lg:overflow-y-auto lg:max-h-[calc(100vh_-_3rem_-_var(--gs-covered,0px))]">
-            <Card className="lg:flex lg:flex-col lg:min-h-0">
+          <div className="w-full lg:w-72 shrink-0 space-y-3 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-auto">
+            <Card className="lg:flex-1 lg:flex lg:flex-col lg:min-h-0">
               <div className="flex items-center gap-1 mb-3">
                 {(["local", "remote"] as const).map((k) => {
                   const active = (k === "remote") === showRemote;
@@ -667,7 +698,7 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
                 </div>
               ) : (
                 <div
-                  className="space-y-1.5 max-h-[26rem] overflow-y-auto pr-1 lg:max-h-none lg:flex-auto lg:min-h-32"
+                  className="space-y-1.5 max-h-[26rem] overflow-y-auto pr-1 lg:max-h-none lg:flex-1 lg:min-h-32"
                   onScroll={(e) => {
                     const el = e.currentTarget;
                     if (el.scrollHeight - el.scrollTop - el.clientHeight < 64) {
@@ -816,8 +847,8 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
           </div>
 
           {/* ---------------- commits ---------------- */}
-          <div className="flex-1 min-w-0 space-y-3">
-            <Card>
+          <div className="flex-1 min-w-0 space-y-3 lg:flex lg:flex-col lg:min-h-0">
+            <Card className="lg:flex-1 lg:flex lg:flex-col lg:min-h-0">
               <div className="flex flex-wrap items-center gap-2 mb-4">
               <form onSubmit={gotoCommit} className="flex items-center gap-2 min-w-0">
                 <Input
@@ -983,7 +1014,7 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
                 </p>
               )}
 
-              <div className="divide-y divide-zinc-800/70">
+              <div ref={listRef} className="divide-y divide-zinc-800/70 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
                 {page?.commits.map((c) => (
                   <button
                     key={c.hash}
