@@ -747,6 +747,17 @@ pub(crate) mod tests {
             // The Ports page's refusals for the probe's own process and the
             // drawer's shell: the error text, or null when it was not refused.
             "ports_kill_self" => emit(&crate::ports::kill(std::process::id(), false, "").await.err().map(|e| e.to_string())),
+            // Two listings in one process, PROBE_ARGS ms apart (1500 by
+            // default): CPU use needs the previous listing, as on the page.
+            "ports_list_twice" => {
+                let gap = first.parse::<u64>().unwrap_or(1500);
+                let _ = Box::pin(crate::ports::list()).await;
+                tokio::time::sleep(std::time::Duration::from_millis(gap)).await;
+                match Box::pin(crate::ports::list()).await {
+                    Ok(r) => emit(&r),
+                    Err(e) => emit_err(e),
+                }
+            }
             "ports_kill_shell" => {
                 let (tx, _rx) = std::sync::mpsc::channel::<String>();
                 let id = crate::terminal::open_with(&repo(), 80, 24, move |chunk| tx.send(chunk).is_ok()).expect("a shell");

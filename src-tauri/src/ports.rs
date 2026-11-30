@@ -18,6 +18,15 @@
 //!   stopped through Docker — never by killing Docker Desktop's own process,
 //!   which is what holds the socket on macOS.
 //!
+//! What a task manager shows comes from the same tools: resident memory and
+//! CPU time (`ps` rss/time on macOS and Linux, `/proc/<pid>/stat` for Linux's
+//! finer CPU ticks, Get-Process' working set and CPU seconds on Windows), and
+//! what a program is called — a Windows file description or service display
+//! name (Win32_Service, read without an administrator and kept for a minute),
+//! a macOS app bundle's name, a Linux systemd unit. CPU use is the CPU time a
+//! process spent since the previous listing, over the time between the two, as
+//! a share of the whole machine — so the first listing has none.
+//!
 //! Nothing here elevates: a root-owned listener is named, with what to run.
 
 use crate::error::AppError;
@@ -84,6 +93,50 @@ pub struct Listener {
     pub killable: bool,
     /// When not killable: why, in the person's words.
     pub why_not: Option<String>,
+    /// Which group the page shows it in: app (the person can end it) |
+    /// container | service (needs an administrator) | system (part of the OS)
+    /// | gitswitch (GitSwitch itself, or its terminal's shell) | unknown (the
+    /// OS names no process).
+    pub kind: String,
+    /// Resident memory in bytes (Windows: the working set), when the OS says.
+    pub memory: Option<u64>,
+    /// CPU use since the previous listing, in percent of the whole machine;
+    /// None on the first listing and where the OS hides the CPU time.
+    pub cpu: Option<f32>,
+    /// What the OS calls the program, when that says more than its file name:
+    /// a Windows file description or service name, a macOS app bundle.
+    pub description: Option<String>,
+    /// Who made the program, as its file says (Windows).
+    pub publisher: Option<String>,
+    /// The services this process runs (Windows; svchost runs several), or its
+    /// systemd unit (Linux).
+    pub services: Vec<ServiceRef>,
+    /// How to end it (or find who holds the port) from an administrator's
+    /// terminal, when GitSwitch cannot. Never offered for the OS's own parts.
+    pub admin_hint: Option<AdminHint>,
+}
+
+/// A service a process runs: its name (what `net stop` / `systemctl` take)
+/// and the name people see.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ServiceRef {
+    pub name: String,
+    pub display: String,
+    /// The service's program, from its registration — readable even where the
+    /// process itself is not.
+    pub exe: Option<String>,
+    /// Who made that program (its version information's company).
+    pub company: Option<String>,
+}
+
+/// A command for the person to run themselves.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct AdminHint {
+    /// stop | identify
+    pub action: String,
+    /// Where to run it, in the person's words.
+    pub shell: String,
+    pub command: String,
 }
 
 /// The repository in a profile folder that a process runs inside.
@@ -180,6 +233,10 @@ pub(crate) struct ProcInfo {
     pub pgid: u32,
     pub started_at: Option<String>,
     pub comm: String,
+    /// Resident memory in bytes.
+    pub memory: Option<u64>,
+    /// CPU time used so far (user + system), in seconds.
+    pub cpu_secs: Option<f64>,
 }
 
 /// The GitSwitch marks in a process's environment.
@@ -367,25 +424,115 @@ pub(crate) fn parse_netstat_macos(text: &str, proto: Proto) -> Vec<RawSock> {
     out
 }
 
-/// `ps -o pid=,uid=,user=,pgid=,lstart=,comm= -p …`: four columns, then the
-/// five words of `lstart`, then the command (spaces allowed).
+/// The columns every `ps` call here asks for: the listing and the kill's
+/// re-read of a pid share one parser.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) const PS_FIELDS: &str = "pid=,uid=,user=,pgid=,rss=,time=,lstart=,comm=";
+
+/// `ps -o pid=,uid=,user=,pgid=,rss=,time=,lstart=,comm= -p …`: six columns
+/// (rss in KiB, time as CPU time), then the five words of `lstart`, then the
+/// command (spaces allowed).
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn parse_ps_table(text: &str) -> HashMap<u32, ProcInfo> {
     let mut out = HashMap::new();
     for line in text.lines() {
         let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.len() < 10 {
+        if toks.len() < 12 {
             continue;
         }
         let Some(pid) = toks[0].parse::<u32>().ok() else { continue };
         let Some(uid) = toks[1].parse::<u32>().ok() else { continue };
         let user = toks[2].to_string();
         let Some(pgid) = toks[3].parse::<u32>().ok() else { continue };
-        let lstart = toks[4..9].join(" ");
-        let comm = toks[9..].join(" ");
-        out.insert(pid, ProcInfo { uid, user, pgid, started_at: parse_lstart(&lstart), comm });
+        let memory = toks[4].parse::<u64>().ok().map(|kib| kib * 1024);
+        let cpu_secs = parse_cpu_time(toks[5]);
+        let lstart = toks[6..11].join(" ");
+        let comm = toks[11..].join(" ");
+        out.insert(pid, ProcInfo { uid, user, pgid, started_at: parse_lstart(&lstart), comm, memory, cpu_secs });
     }
     out
+}
+
+/// `ps`'s CPU time in seconds: macOS prints `12:47.37` (minutes:seconds,
+/// minutes past 60 included), Linux `01:02:03` or `1-02:03:04` (days first).
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn parse_cpu_time(s: &str) -> Option<f64> {
+    let s = s.trim();
+    let (days, rest) = match s.split_once('-') {
+        Some((d, r)) => (d.parse::<f64>().ok()?, r),
+        None => (0.0, s),
+    };
+    let parts: Vec<&str> = rest.split(':').collect();
+    if parts.is_empty() || parts.len() > 3 || parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    let mut secs = 0.0;
+    for p in &parts {
+        secs = secs * 60.0 + p.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)?;
+    }
+    Some(days * 86_400.0 + secs)
+}
+
+/// Linux `/proc/<pid>/stat`: the CPU time in clock ticks, user + system (the
+/// 14th and 15th fields), counted after the command's closing parenthesis —
+/// the command itself may hold spaces and parentheses.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn parse_proc_stat_ticks(text: &str) -> Option<u64> {
+    let rest = &text[text.rfind(')')? + 1..];
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    // `rest` starts at field 3 (the state): field n is f[n - 3].
+    let utime: u64 = f.get(11)?.parse().ok()?;
+    let stime: u64 = f.get(12)?.parse().ok()?;
+    Some(utime + stime)
+}
+
+/// Linux `/proc/<pid>/cgroup`: the systemd system service a process belongs
+/// to (`0::/system.slice/nginx.service` → `nginx.service`); a login
+/// session's scopes and slices are not services.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn parse_cgroup_unit(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let path = line.splitn(3, ':').nth(2)?;
+        let unit = path.strip_prefix("/system.slice/")?.split('/').next()?;
+        (unit.ends_with(".service") && unit.len() > ".service".len()).then(|| unit.to_string())
+    })
+}
+
+/// The outermost app bundle in a macOS program's path, the name the person
+/// knows it by: `/Applications/Visual Studio Code.app/Contents/Frameworks/
+/// Code Helper (Plugin).app/…` → `Visual Studio Code`.
+pub(crate) fn app_bundle_name(exe: &str) -> Option<String> {
+    exe.split('/').find_map(|c| c.strip_suffix(".app")).filter(|n| !n.trim().is_empty()).map(str::to_string)
+}
+
+/// A Windows service's registered command line → its program:
+/// `"C:\Program Files\MongoDB\bin\mongod.exe" --service` or
+/// `C:\Apache24\bin\httpd.exe -k runservice`; `%SystemRoot%` and NT's
+/// `\SystemRoot\` are spelled out.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn service_exe(path_name: &str, system_root: &str) -> Option<String> {
+    let t = path_name.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let exe = if let Some(rest) = t.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").to_string()
+    } else if let Some(i) = t.to_ascii_lowercase().find(".exe") {
+        // ASCII lowering keeps every byte where it was, so `i` indexes `t`.
+        t[..i + 4].to_string()
+    } else {
+        t.split_whitespace().next().unwrap_or("").to_string()
+    };
+    if exe.is_empty() {
+        return None;
+    }
+    let lower = exe.to_ascii_lowercase();
+    for prefix in ["%systemroot%", "\\systemroot"] {
+        if lower.starts_with(prefix) {
+            return Some(format!("{}{}", system_root.trim_end_matches('\\'), &exe[prefix.len()..]));
+        }
+    }
+    Some(exe)
 }
 
 /// `Sun Oct 11 00:09:02 2026` → RFC 3339 in the machine's local time.
@@ -500,6 +647,18 @@ pub(crate) struct PsProc {
     pub path: String,
     #[serde(default)]
     pub started: Option<String>,
+    /// The working set, in bytes — readable for every process.
+    #[serde(default)]
+    pub mem: Option<u64>,
+    /// CPU seconds so far; null for another user's process.
+    #[serde(default)]
+    pub cpu: Option<f64>,
+    /// The program file's description ("Visual Studio Code"); empty when unreadable.
+    #[serde(default)]
+    pub desc: Option<String>,
+    /// The program file's company ("Microsoft Corporation"); empty when unreadable.
+    #[serde(default)]
+    pub co: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -511,12 +670,55 @@ pub(crate) struct PsReport {
     pub udp: Vec<PsSock>,
     #[serde(default, deserialize_with = "one_or_many")]
     pub procs: Vec<PsProc>,
+    /// Every running service, when the script was asked for them (`$s`).
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub svc: Vec<PsSvc>,
+}
+
+/// One running Windows service: its process, name, display name and the
+/// command line it was registered with.
+#[derive(Deserialize, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) struct PsSvc {
+    pub pid: u32,
+    #[serde(default)]
+    pub n: String,
+    #[serde(default)]
+    pub d: String,
+    #[serde(default)]
+    pub x: String,
+    /// The company in the service program's version information.
+    #[serde(default)]
+    pub co: Option<String>,
 }
 
 /// The one PowerShell line that lists Windows' listeners as JSON. No double
-/// quote in it, so it travels as a single argument untouched.
+/// quote in it, so it travels as a single argument untouched. The caller puts
+/// `$s=$true;` in front to have the services listed too (a third of a second
+/// more, so it is asked once a minute). Every character past ASCII leaves as
+/// a JSON `\uXXXX` escape: PowerShell writes a redirected stdout in the ANSI
+/// code page whatever it is told, and a name like µTorrent or a path under
+/// C:\Users\José must arrive as written.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const POWERSHELL_SCRIPT: &str = "$ErrorActionPreference='SilentlyContinue'; $tcp=@(Get-NetTCPConnection -State Listen | ForEach-Object { [pscustomobject]@{a=[string]$_.LocalAddress;p=[int]$_.LocalPort;pid=[int]$_.OwningProcess} }); $udp=@(Get-NetUDPEndpoint | ForEach-Object { [pscustomobject]@{a=[string]$_.LocalAddress;p=[int]$_.LocalPort;pid=[int]$_.OwningProcess} }); $ids=@($tcp.pid + $udp.pid | Sort-Object -Unique); $procs=@(foreach ($i in $ids) { $x=Get-Process -Id $i; if ($x) { $st=$null; try { $st=$x.StartTime.ToUniversalTime().ToString('o') } catch {}; [pscustomobject]@{pid=[int]$i;name=[string]$x.Name;path=[string]$x.Path;started=$st} } }); [pscustomobject]@{tcp=$tcp;udp=$udp;procs=$procs} | ConvertTo-Json -Compress -Depth 4";
+pub(crate) const POWERSHELL_SCRIPT: &str = "$ErrorActionPreference='SilentlyContinue'; $tcp=@(Get-NetTCPConnection -State Listen | ForEach-Object { [pscustomobject]@{a=[string]$_.LocalAddress;p=[int]$_.LocalPort;pid=[int]$_.OwningProcess} }); $udp=@(Get-NetUDPEndpoint | ForEach-Object { [pscustomobject]@{a=[string]$_.LocalAddress;p=[int]$_.LocalPort;pid=[int]$_.OwningProcess} }); $ids=@($tcp.pid + $udp.pid | Sort-Object -Unique); $procs=@(foreach ($i in $ids) { $x=Get-Process -Id $i; if ($x) { $st=$null; try { $st=$x.StartTime.ToUniversalTime().ToString('o') } catch {}; [pscustomobject]@{pid=[int]$i;name=[string]$x.Name;path=[string]$x.Path;started=$st;mem=[int64]$x.WorkingSet64;cpu=$x.CPU;desc=[string]$x.Description;co=[string]$x.Company} } }); $svc=@(); if ($s) { $vi=@{}; $svc=@(Get-CimInstance Win32_Service -Filter 'ProcessId > 0' | ForEach-Object { $p=[string]$_.PathName; $e=$p; if ($p -match '^\\s*\\x22([^\\x22]+)\\x22') { $e=$matches[1] } elseif ($p -match '^\\s*(.+?\\.exe)') { $e=$matches[1] }; $e=[Environment]::ExpandEnvironmentVariables($e); if (-not $vi.ContainsKey($e)) { $c=''; try { $c=[string][Diagnostics.FileVersionInfo]::GetVersionInfo($e).CompanyName } catch {}; $vi[$e]=$c }; [pscustomobject]@{pid=[int]$_.ProcessId;n=[string]$_.Name;d=[string]$_.DisplayName;x=$p;co=$vi[$e]} }) }; $j=[pscustomobject]@{tcp=$tcp;udp=$udp;procs=$procs;svc=$svc} | ConvertTo-Json -Compress -Depth 4; [regex]::Replace($j, '[^\\x00-\\x7F]', { param($m) '\\u{0:x4}' -f [int][char]$m.Value })";
+
+/// The services listing, per process, display names in order.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn services_by_pid(list: &[PsSvc], system_root: &str) -> HashMap<u32, Vec<ServiceRef>> {
+    let mut m: HashMap<u32, Vec<ServiceRef>> = HashMap::new();
+    for s in list {
+        if s.pid == 0 || s.n.trim().is_empty() {
+            continue;
+        }
+        let display = if s.d.trim().is_empty() { s.n.clone() } else { s.d.clone() };
+        let company = s.co.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
+        m.entry(s.pid).or_default().push(ServiceRef { name: s.n.clone(), display, exe: service_exe(&s.x, system_root), company });
+    }
+    for v in m.values_mut() {
+        v.sort_by_key(|s| s.display.to_lowercase());
+    }
+    m
+}
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn parse_powershell(text: &str) -> Option<PsReport> {
@@ -674,6 +876,14 @@ pub(crate) struct Gathered {
     pub own_pid: u32,
     pub shell_pids: Vec<u32>,
     pub os: String,
+    /// The services each process runs (Windows), or its systemd unit (Linux).
+    pub services: HashMap<u32, Vec<ServiceRef>>,
+    /// What the OS calls a program (a Windows file description).
+    pub descriptions: HashMap<u32, String>,
+    /// Who made a program (a Windows file's company).
+    pub companies: HashMap<u32, String>,
+    /// CPU use since the previous listing, per pid (`list` fills it).
+    pub cpu: HashMap<u32, f32>,
 }
 
 /// The repository a folder is inside, when a profile folder owns it: walk up
@@ -709,12 +919,43 @@ fn is_system_exe(exe: &str, os: &str) -> bool {
         "linux" => ["/usr/lib/systemd/", "/lib/systemd/"].iter().any(|p| e.starts_with(p)),
         _ => {
             let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()).replace('\\', "/").to_ascii_lowercase();
-            e.to_ascii_lowercase().starts_with(&format!("{}/", root.trim_end_matches('/')))
+            let root = root.trim_end_matches('/');
+            let e = e.to_ascii_lowercase();
+            // The driver store holds hardware makers' packages (ASUS, Intel…):
+            // their services are theirs, not Windows'.
+            e.starts_with(&format!("{}/", root)) && !e.starts_with(&format!("{}/system32/driverstore/", root))
         }
     }
 }
 
 const WINDOWS_SYSTEM_NAMES: &[&str] = &["System", "svchost", "services", "lsass", "wininit", "csrss", "smss", "winlogon", "spoolsv"];
+
+/// Part of the OS itself: a low pid, a program in the OS's own folders, one
+/// of Windows' core processes, or a process running a service whose program
+/// is Windows' own (its path is readable from the service's registration even
+/// where the process is not). On Windows a maker's program may sit in
+/// Windows' folders (ASUS under System32\ASUSACCI): when its file names a
+/// company other than Microsoft, it is that company's.
+fn is_os_part(row: &Listener, g: &Gathered) -> bool {
+    let Some(pid) = row.pid else { return false };
+    if pid < 100 {
+        return true;
+    }
+    let windows = g.os == "windows";
+    let by_os = |exe: Option<&str>, company: Option<&str>| {
+        exe.is_some_and(|e| is_system_exe(e, &g.os)) && (!windows || company.is_none_or(|c| c.trim().is_empty() || c.to_ascii_lowercase().contains("microsoft")))
+    };
+    if by_os(row.exe.as_deref(), g.companies.get(&pid).map(String::as_str)) {
+        return true;
+    }
+    if !windows {
+        return false;
+    }
+    if row.name.as_deref().is_some_and(|n| WINDOWS_SYSTEM_NAMES.contains(&n)) {
+        return true;
+    }
+    row.exe.as_deref().is_none_or(str::is_empty) && g.services.get(&pid).is_some_and(|v| v.iter().any(|s| by_os(s.exe.as_deref(), s.company.as_deref())))
+}
 
 /// `killable` and `why_not`, first reason wins — the texts the page shows.
 pub(crate) fn why_not_killable(row: &Listener, g: &Gathered) -> Option<String> {
@@ -733,6 +974,11 @@ pub(crate) fn why_not_killable(row: &Listener, g: &Gathered) -> Option<String> {
     if g.shell_pids.contains(&pid) {
         return Some("The terminal drawer's own shell — close the drawer instead.".into());
     }
+    // Before "owned by": a root daemon in the OS's own folders is the OS's,
+    // and is never offered with a `sudo kill`.
+    if is_os_part(row, g) {
+        return Some(format!("Part of {} — not stoppable from here.", os_name(&g.os)));
+    }
     if let (Some(own), Some(p)) = (g.own_uid, g.procs.get(&pid)) {
         if p.uid != own {
             return Some(format!("Owned by {} — needs an administrator: stop it from Terminal with sudo kill {}.", p.user, pid));
@@ -741,18 +987,81 @@ pub(crate) fn why_not_killable(row: &Listener, g: &Gathered) -> Option<String> {
     if row.name.as_deref().is_some_and(|n| DOCKER_PROCESS_NAMES.contains(&n)) {
         return Some("Docker Desktop's own process — stop the container instead (Docker did not answer, so the container is unknown).".into());
     }
-    if row.exe.as_deref().is_some_and(|e| is_system_exe(e, &g.os)) {
-        return Some(format!("Part of {} — not stoppable from here.", os_name(&g.os)));
-    }
-    if g.os == "windows" {
-        if row.name.as_deref().is_some_and(|n| WINDOWS_SYSTEM_NAMES.contains(&n)) {
-            return Some("Part of Windows — not stoppable from here.".into());
+    if g.os == "windows" && row.exe.as_deref().is_none_or(str::is_empty) {
+        if let Some(s) = g.services.get(&pid).and_then(|v| v.first()) {
+            return Some(format!("A Windows service ({}) — stopping it needs an administrator.", s.display));
         }
-        if row.exe.as_deref().is_none_or(str::is_empty) {
-            return Some("Windows did not say what this process is (access denied) — likely a service; stop it from an administrator terminal.".into());
-        }
+        return Some("Windows did not say what this process is (access denied) — likely a service; stop it from an administrator terminal.".into());
     }
     None
+}
+
+/// The page's group for a row; see `Listener::kind`. `row.killable` must be
+/// decided first.
+pub(crate) fn kind_of(row: &Listener, g: &Gathered) -> &'static str {
+    if row.container.is_some() {
+        return "container";
+    }
+    let Some(pid) = row.pid else { return "unknown" };
+    if pid == g.own_pid || g.shell_pids.contains(&pid) {
+        return "gitswitch";
+    }
+    if is_os_part(row, g) {
+        return "system";
+    }
+    if row.killable {
+        "app"
+    } else {
+        "service"
+    }
+}
+
+/// The command that ends a row GitSwitch may not end, for someone with an
+/// administrator's rights — or, where the OS names no process, the command
+/// that finds who holds the port. Never for the OS's own parts, Docker's, or
+/// GitSwitch's: those are not the person's to end.
+pub(crate) fn admin_hint(row: &Listener, kind: &str, g: &Gathered) -> Option<AdminHint> {
+    let windows_shell = "an administrator terminal (PowerShell or Command Prompt, opened with Run as administrator)";
+    match kind {
+        "service" => {
+            let pid = row.pid?;
+            if row.name.as_deref().is_some_and(|n| DOCKER_PROCESS_NAMES.contains(&n)) {
+                return None;
+            }
+            if g.os == "windows" {
+                let command = match g.services.get(&pid).map(Vec::as_slice) {
+                    // `net stop` stops the service the way Services does, so
+                    // Windows does not restart it as a crashed one.
+                    Some([one]) => format!("net stop \"{}\"", one.name),
+                    _ => format!("taskkill /PID {} /T /F", pid),
+                };
+                return Some(AdminHint { action: "stop".into(), shell: windows_shell.into(), command });
+            }
+            Some(AdminHint { action: "stop".into(), shell: "Terminal".into(), command: format!("sudo kill {}", pid) })
+        }
+        "unknown" => {
+            let (shell, command) = match g.os.as_str() {
+                "macos" => ("Terminal", format!("sudo lsof -nP -i :{}", row.port)),
+                "linux" => ("Terminal", format!("sudo ss -tulpn 'sport = :{}'", row.port)),
+                _ => (windows_shell, format!("netstat -abno | findstr :{}", row.port)),
+            };
+            Some(AdminHint { action: "identify".into(), shell: shell.into(), command })
+        }
+        _ => None,
+    }
+}
+
+/// What the OS calls the program: a Windows file description, a macOS app
+/// bundle, the one service a process runs.
+fn description_of(pid: Option<u32>, exe: Option<&str>, services: &[ServiceRef], g: &Gathered) -> Option<String> {
+    pid.and_then(|p| g.descriptions.get(&p).cloned())
+        .or_else(|| if g.os == "macos" { exe.and_then(app_bundle_name) } else { None })
+        .or_else(|| match services {
+            [one] => Some(one.display.clone()),
+            _ => None,
+        })
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
 }
 
 /// Group the sockets by (proto, port, pid), merge their addresses, attach
@@ -811,6 +1120,12 @@ pub(crate) fn assemble(g: &Gathered, profs: &[crate::profiles::Profile]) -> Vec<
         // holds the socket on macOS.
         let clone_dir = container.as_ref().and_then(|c| c.working_dir.clone()).or_else(|| cwd.clone());
         let clone = clone_dir.and_then(|d| clone_memo.entry(d.clone()).or_insert_with(|| clone_of(&d, profs)).clone());
+        let services = pid.and_then(|p| g.services.get(&p).cloned()).unwrap_or_default();
+        let description = description_of(pid, exe.as_deref(), &services, g);
+        let publisher = pid.and_then(|p| g.companies.get(&p).cloned()).or_else(|| match services.as_slice() {
+            [one] => one.company.clone(),
+            _ => None,
+        });
         let mut row = Listener {
             key: format!("{}:{}:{}", proto, port, pid.map(|p| p.to_string()).unwrap_or_else(|| "-".into())),
             proto: proto.into(),
@@ -822,7 +1137,7 @@ pub(crate) fn assemble(g: &Gathered, profs: &[crate::profiles::Profile]) -> Vec<
             exe,
             cwd,
             started_at: info.and_then(|i| i.started_at.clone()),
-            user: info.map(|i| i.user.clone()),
+            user: info.map(|i| i.user.clone()).filter(|u| !u.is_empty()),
             ours: marks.terminal,
             workspace: marks.workspace,
             clone,
@@ -830,9 +1145,19 @@ pub(crate) fn assemble(g: &Gathered, profs: &[crate::profiles::Profile]) -> Vec<
             container,
             killable: false,
             why_not: None,
+            kind: String::new(),
+            memory: info.and_then(|i| i.memory),
+            cpu: pid.and_then(|p| g.cpu.get(&p).copied()),
+            description,
+            publisher,
+            services,
+            admin_hint: None,
         };
         row.why_not = why_not_killable(&row, g);
         row.killable = row.why_not.is_none();
+        let kind = kind_of(&row, g);
+        row.admin_hint = admin_hint(&row, kind, g);
+        row.kind = kind.into();
         rows.push(row);
     }
     // A container whose published port has no listening socket (Linux without
@@ -871,6 +1196,13 @@ pub(crate) fn assemble(g: &Gathered, profs: &[crate::profiles::Profile]) -> Vec<
                 }),
                 killable: false,
                 why_not: Some("Published by Docker — stop the container instead.".into()),
+                kind: "container".into(),
+                memory: None,
+                cpu: None,
+                description: None,
+                publisher: None,
+                services: Vec::new(),
+                admin_hint: None,
             });
         }
     }
@@ -992,7 +1324,7 @@ async fn gather(notes: &mut Vec<String>) -> Gathered {
     if pids.is_empty() {
         return g;
     }
-    if let Some((out, _, _)) = run_tool(&ps, &["-o", "pid=,uid=,user=,pgid=,lstart=,comm=", "-p", &pid_list(&pids)], LIST_TIMEOUT).await {
+    if let Some((out, _, _)) = run_tool(&ps, &["-o", PS_FIELDS, "-p", &pid_list(&pids)], LIST_TIMEOUT).await {
         g.procs = parse_ps_table(&out);
     }
     let mine: Vec<u32> = pids.iter().copied().filter(|p| g.procs.get(p).is_some_and(|i| Some(i.uid) == g.own_uid)).collect();
@@ -1040,11 +1372,24 @@ async fn gather(notes: &mut Vec<String>) -> Gathered {
         return g;
     }
     let ps = tool("ps", &["/usr/bin/ps", "/bin/ps"]).unwrap_or_else(|| PathBuf::from("/usr/bin/ps"));
-    if let Some((out, _, _)) = run_tool(&ps, &["-o", "pid=,uid=,user=,pgid=,lstart=,comm=", "-p", &pid_list(&pids)], LIST_TIMEOUT).await {
+    if let Some((out, _, _)) = run_tool(&ps, &["-o", PS_FIELDS, "-p", &pid_list(&pids)], LIST_TIMEOUT).await {
         g.procs = parse_ps_table(&out);
     }
+    // ps prints CPU time in whole seconds on Linux; /proc counts clock ticks.
+    // SAFETY: sysconf has no preconditions.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let ticks = if ticks > 0 { ticks as f64 } else { 100.0 };
     for pid in &pids {
         let proc_dir = PathBuf::from(format!("/proc/{}", pid));
+        if let Ok(stat) = std::fs::read_to_string(proc_dir.join("stat")) {
+            if let (Some(t), Some(info)) = (parse_proc_stat_ticks(&stat), g.procs.get_mut(pid)) {
+                info.cpu_secs = Some(t as f64 / ticks);
+            }
+        }
+        if let Some(unit) = std::fs::read_to_string(proc_dir.join("cgroup")).ok().and_then(|c| parse_cgroup_unit(&c)) {
+            let display = unit.trim_end_matches(".service").to_string();
+            g.services.insert(*pid, vec![ServiceRef { name: unit, display, exe: None, company: None }]);
+        }
         if let Ok(cwd) = std::fs::read_link(proc_dir.join("cwd")) {
             g.cwds.insert(*pid, cwd.to_string_lossy().trim_end_matches(" (deleted)").to_string());
         }
@@ -1078,8 +1423,10 @@ async fn gather(notes: &mut Vec<String>) -> Gathered {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     let ps1 = tool("powershell", &[&format!("{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", root)]);
     let mut listed = false;
+    let want_services = services_stale();
     if let Some(ps1) = &ps1 {
-        if let Some((out, _, 0)) = run_tool(ps1, &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", POWERSHELL_SCRIPT], POWERSHELL_TIMEOUT).await {
+        let script = format!("$s=${}; {}", if want_services { "true" } else { "false" }, POWERSHELL_SCRIPT);
+        if let Some((out, _, 0)) = run_tool(ps1, &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script], POWERSHELL_TIMEOUT).await {
             if let Some(rep) = parse_powershell(&out) {
                 for (list, proto) in [(&rep.tcp, Proto::Tcp), (&rep.udp, Proto::Udp)] {
                     for s in list {
@@ -1092,12 +1439,22 @@ async fn gather(notes: &mut Vec<String>) -> Gathered {
                     if !p.path.is_empty() {
                         g.exes.insert(p.pid, p.path.clone());
                     }
-                    g.procs.insert(p.pid, ProcInfo { uid: 0, user: String::new(), pgid: p.pid, started_at: p.started, comm: p.path });
+                    if let Some(d) = p.desc.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+                        g.descriptions.insert(p.pid, d.to_string());
+                    }
+                    if let Some(c) = p.co.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                        g.companies.insert(p.pid, c.to_string());
+                    }
+                    g.procs.insert(p.pid, ProcInfo { uid: 0, user: String::new(), pgid: p.pid, started_at: p.started, comm: p.path, memory: p.mem, cpu_secs: p.cpu });
+                }
+                if want_services {
+                    store_services(services_by_pid(&rep.svc, &root));
                 }
                 listed = true;
             }
         }
     }
+    g.services = cached_services();
     if !listed {
         let netstat = tool("netstat", &[&format!("{}\\System32\\netstat.exe", root)]);
         let tasklist = tool("tasklist", &[&format!("{}\\System32\\tasklist.exe", root)]);
@@ -1119,11 +1476,87 @@ async fn gather(notes: &mut Vec<String>) -> Gathered {
     g
 }
 
+/// The running services, read once a minute: a service's process changes
+/// only when it restarts, and listing them costs a third of a second.
+#[cfg(windows)]
+type ServicesByPid = HashMap<u32, Vec<ServiceRef>>;
+
+#[cfg(windows)]
+fn services_cache() -> &'static Mutex<Option<(Instant, ServicesByPid)>> {
+    static C: OnceLock<Mutex<Option<(Instant, ServicesByPid)>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
+
+#[cfg(windows)]
+const SERVICES_TTL: Duration = Duration::from_secs(60);
+
+#[cfg(windows)]
+fn services_stale() -> bool {
+    services_cache().lock().map(|c| c.as_ref().is_none_or(|(at, _)| at.elapsed() >= SERVICES_TTL)).unwrap_or(true)
+}
+
+#[cfg(windows)]
+fn store_services(m: HashMap<u32, Vec<ServiceRef>>) {
+    if let Ok(mut c) = services_cache().lock() {
+        *c = Some((Instant::now(), m));
+    }
+}
+
+#[cfg(windows)]
+fn cached_services() -> HashMap<u32, Vec<ServiceRef>> {
+    services_cache().lock().ok().and_then(|c| c.as_ref().map(|(_, m)| m.clone())).unwrap_or_default()
+}
+
+/// One process's CPU time at the previous listing. The start time tells the
+/// same process from another that was given its pid since.
+struct CpuSample {
+    secs: f64,
+    at: Instant,
+    started: Option<String>,
+}
+
+fn cpu_samples() -> &'static Mutex<HashMap<u32, CpuSample>> {
+    static S: OnceLock<Mutex<HashMap<u32, CpuSample>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// CPU seconds spent over the seconds passed, as a share of every core of the
+/// machine (a task manager's figure): None over less than half a second, where
+/// the clocks' granularity would be most of the answer.
+pub(crate) fn cpu_percent(prev_secs: f64, now_secs: f64, wall: Duration, cpus: usize) -> Option<f32> {
+    let w = wall.as_secs_f64();
+    if w < 0.5 || cpus == 0 || now_secs < prev_secs || !now_secs.is_finite() {
+        return None;
+    }
+    Some(((now_secs - prev_secs) / w / cpus as f64 * 100.0).clamp(0.0, 100.0) as f32)
+}
+
+/// CPU use per pid since the previous listing; this listing's times become
+/// the next one's baseline, and pids gone from it are forgotten.
+fn cpu_since_last(procs: &HashMap<u32, ProcInfo>, at: Instant, cpus: usize) -> HashMap<u32, f32> {
+    let mut out = HashMap::new();
+    let Ok(mut prev) = cpu_samples().lock() else { return out };
+    let mut next = HashMap::new();
+    for (pid, info) in procs {
+        let Some(secs) = info.cpu_secs else { continue };
+        if let Some(p) = prev.get(pid).filter(|p| p.started == info.started_at) {
+            if let Some(pct) = cpu_percent(p.secs, secs, at.saturating_duration_since(p.at), cpus) {
+                out.insert(*pid, pct);
+            }
+        }
+        next.insert(*pid, CpuSample { secs, at, started: info.started_at.clone() });
+    }
+    *prev = next;
+    out
+}
+
 /// Every listener on this machine, with its holder, folder and container.
 pub async fn list() -> Result<PortsReport, AppError> {
     let started = Instant::now();
     let mut notes = Vec::new();
     let (mut g, (containers, docker, docker_note)) = tokio::join!(gather(&mut notes), docker_containers());
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    g.cpu = cpu_since_last(&g.procs, Instant::now(), cpus);
     g.containers = containers;
     if let Some(n) = docker_note {
         notes.push(n);
@@ -1185,7 +1618,7 @@ pub(crate) fn names_match(a: &str, b: &str) -> bool {
 #[cfg(unix)]
 async fn current_process(pid: u32) -> Result<ProcInfo, AppError> {
     let ps = tool("ps", &["/bin/ps", "/usr/bin/ps"]).unwrap_or_else(|| PathBuf::from("/bin/ps"));
-    let out = run_tool(&ps, &["-o", "pid=,uid=,user=,pgid=,lstart=,comm=", "-p", &pid.to_string()], LIST_TIMEOUT).await;
+    let out = run_tool(&ps, &["-o", PS_FIELDS, "-p", &pid.to_string()], LIST_TIMEOUT).await;
     let table = out.map(|(o, _, _)| parse_ps_table(&o)).unwrap_or_default();
     table.get(&pid).cloned().ok_or_else(|| AppError::NotFound(format!("pid {} is no longer running", pid)))
 }
@@ -1196,7 +1629,7 @@ async fn current_process(pid: u32) -> Result<ProcInfo, AppError> {
     let tasklist = tool("tasklist", &[&format!("{}\\System32\\tasklist.exe", root)]).ok_or_else(|| AppError::Command("tasklist is not available".into()))?;
     let out = run_tool(&tasklist, &["/FI", &format!("PID eq {}", pid), "/FO", "CSV", "/NH"], LIST_TIMEOUT).await;
     let names = out.map(|(o, _, _)| parse_tasklist_csv(&o)).unwrap_or_default();
-    names.get(&pid).map(|n| ProcInfo { uid: 0, user: String::new(), pgid: pid, started_at: None, comm: n.clone() }).ok_or_else(|| AppError::NotFound(format!("pid {} is no longer running", pid)))
+    names.get(&pid).map(|n| ProcInfo { pgid: pid, comm: n.clone(), ..Default::default() }).ok_or_else(|| AppError::NotFound(format!("pid {} is no longer running", pid)))
 }
 
 fn refusal(text: impl Into<String>) -> AppError {
@@ -1441,12 +1874,93 @@ udp46      0      0  *.5353                 *.*                                 
 
     #[test]
     fn ps_table_captured_on_macos() {
-        let t = parse_ps_table("    1     0 root     1 Sun Oct 11 00:09:02 2026     /sbin/launchd\n  720   501 macbookpro   720 Sun Oct 11 00:13:40 2026     /opt/homebrew/opt/mongodb-community/bin/mongod\n  885   501 macbookpro   863 Sun Oct 11 00:13:47 2026     /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper\n");
+        // macOS: rss in KiB, time as minutes:seconds.hundredths (minutes past 60 kept).
+        let t = parse_ps_table("    1     0 root     1  13904 12:47.37 Sun Oct 11 00:09:02 2026     /sbin/launchd\n  720   501 macbookpro   720  51200 385:12.43 Sun Oct 11 00:13:40 2026     /opt/homebrew/opt/mongodb-community/bin/mongod\n  885   501 macbookpro   863 208896  0:01.05 Sun Oct 11 00:13:47 2026     /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper\n");
         assert_eq!(t[&1].user, "root");
         assert_eq!(t[&1].uid, 0);
         assert_eq!(t[&720].pgid, 720);
         assert_eq!(t[&885].comm, "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper");
         assert!(t[&885].started_at.as_deref().unwrap().starts_with("2026-10-11T00:13:47"));
+        assert_eq!(t[&885].memory, Some(208_896 * 1024));
+        assert_eq!(t[&1].cpu_secs, Some(12.0 * 60.0 + 47.37));
+        assert_eq!(t[&720].cpu_secs, Some(385.0 * 60.0 + 12.43));
+        // Linux procps: whole seconds, hours first, days before a dash.
+        let l = parse_ps_table("  725  1000 dev    725  80412 00:01:07 Sun Oct 11 00:13:40 2026 node\n  901     0 root   901   4096 1-02:03:04 Sat Oct 10 00:00:00 2026 nginx\n");
+        assert_eq!(l[&725].memory, Some(80_412 * 1024));
+        assert_eq!(l[&725].cpu_secs, Some(67.0));
+        assert_eq!(l[&901].cpu_secs, Some(86_400.0 + 2.0 * 3600.0 + 3.0 * 60.0 + 4.0));
+        assert_eq!(l[&725].comm, "node");
+        assert!(parse_ps_table("  725  1000 dev    725 Sun Oct 11 00:13:40 2026 node\n").is_empty(), "the old column set is not misread");
+    }
+
+    #[test]
+    fn cpu_time_formats() {
+        assert_eq!(parse_cpu_time("0:00.05"), Some(0.05));
+        assert_eq!(parse_cpu_time("12:47.37"), Some(767.37));
+        assert_eq!(parse_cpu_time("01:02:03"), Some(3723.0));
+        assert_eq!(parse_cpu_time("2-00:00:01"), Some(172_801.0));
+        assert_eq!(parse_cpu_time("5"), Some(5.0));
+        assert_eq!(parse_cpu_time("-"), None);
+        assert_eq!(parse_cpu_time(""), None);
+        assert_eq!(parse_cpu_time("1:2:3:4"), None);
+        assert_eq!(parse_cpu_time("a:b"), None);
+    }
+
+    #[test]
+    fn linux_proc_stat_and_cgroup() {
+        // The command may hold spaces and parentheses: fields are counted after the last ')'.
+        let stat = "725 (node (dev) srv) S 1 725 725 0 -1 4194560 1234 0 0 0 157 42 0 0 20 0 11 0 2864 1197236224 20103 18446744073709551615";
+        assert_eq!(parse_proc_stat_ticks(stat), Some(199));
+        assert_eq!(parse_proc_stat_ticks("garbage"), None);
+        assert_eq!(parse_cgroup_unit("0::/system.slice/nginx.service\n"), Some("nginx.service".into()));
+        assert_eq!(parse_cgroup_unit("12:pids:/system.slice/postgresql@16-main.service\n1:name=systemd:/system.slice/postgresql@16-main.service\n"), Some("postgresql@16-main.service".into()));
+        assert_eq!(parse_cgroup_unit("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.gnome.Terminal.slice/vte-spawn-1.scope\n"), None, "a login session is no service");
+        assert_eq!(parse_cgroup_unit("0::/system.slice/docker-abc.scope\n"), None);
+        assert_eq!(parse_cgroup_unit("0::/\n"), None);
+    }
+
+    #[test]
+    fn names_people_know() {
+        assert_eq!(app_bundle_name("/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)").as_deref(), Some("Visual Studio Code"));
+        assert_eq!(app_bundle_name("/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter").as_deref(), Some("ControlCenter"));
+        assert_eq!(app_bundle_name("/opt/homebrew/bin/node"), None);
+        let root = "C:\\Windows";
+        assert_eq!(service_exe("\"C:\\Program Files\\MongoDB\\Server\\7.0\\bin\\mongod.exe\" --config \"C:\\x.cfg\" --service", root).as_deref(), Some("C:\\Program Files\\MongoDB\\Server\\7.0\\bin\\mongod.exe"));
+        assert_eq!(service_exe("C:\\Apache24\\bin\\httpd.exe -k runservice", root).as_deref(), Some("C:\\Apache24\\bin\\httpd.exe"));
+        assert_eq!(service_exe("C:\\WINDOWS\\system32\\svchost.EXE -k netsvcs -p", root).as_deref(), Some("C:\\WINDOWS\\system32\\svchost.EXE"));
+        assert_eq!(service_exe("%SystemRoot%\\System32\\spoolsv.exe", root).as_deref(), Some("C:\\Windows\\System32\\spoolsv.exe"));
+        assert_eq!(service_exe("\\SystemRoot\\System32\\drivers\\x.sys", root).as_deref(), Some("C:\\Windows\\System32\\drivers\\x.sys"));
+        assert_eq!(service_exe("   ", root), None);
+        assert_eq!(service_exe("\"\"", root), None);
+    }
+
+    #[test]
+    fn cpu_share_of_the_machine() {
+        let s = Duration::from_secs(5);
+        assert_eq!(cpu_percent(10.0, 15.0, s, 1), Some(100.0), "one core busy on a one-core machine");
+        assert_eq!(cpu_percent(10.0, 15.0, s, 4), Some(25.0), "one core busy of four");
+        assert_eq!(cpu_percent(10.0, 10.0, s, 8), Some(0.0));
+        assert_eq!(cpu_percent(10.0, 9.0, s, 8), None, "a smaller time is another process");
+        assert_eq!(cpu_percent(10.0, 11.0, Duration::from_millis(100), 1), None, "too short to tell");
+        assert_eq!(cpu_percent(0.0, 1000.0, s, 1), Some(100.0), "never above the machine");
+        assert_eq!(cpu_percent(0.0, 1.0, s, 0), None);
+    }
+
+    #[test]
+    fn cpu_since_the_previous_listing() {
+        let mut procs = HashMap::new();
+        let at = Instant::now();
+        // A pid no other test uses: the samples are shared by the process.
+        procs.insert(4_000_001, ProcInfo { cpu_secs: Some(1.0), started_at: Some("t1".into()), ..Default::default() });
+        procs.insert(4_000_002, ProcInfo { cpu_secs: None, ..Default::default() });
+        assert!(cpu_since_last(&procs, at, 2).is_empty(), "the first listing has nothing to compare with");
+        procs.get_mut(&4_000_001).unwrap().cpu_secs = Some(3.0);
+        let second = cpu_since_last(&procs, at + Duration::from_secs(2), 2);
+        assert_eq!(second.get(&4_000_001), Some(&50.0), "2 s of CPU over 2 s on two cores");
+        assert!(!second.contains_key(&4_000_002), "no CPU time, no figure");
+        // Same pid, another start: another process — no figure from the old one's time.
+        procs.insert(4_000_001, ProcInfo { cpu_secs: Some(0.5), started_at: Some("t2".into()), ..Default::default() });
+        assert!(cpu_since_last(&procs, at + Duration::from_secs(4), 2).is_empty());
     }
 
     #[test]
@@ -1495,7 +2009,31 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         assert_eq!(r.tcp.len(), 1);
         assert_eq!(r.udp.len(), 1);
         assert_eq!(r.procs.len(), 1);
+        assert!(r.svc.is_empty(), "an older answer without services still reads");
+        assert_eq!(r.procs[0].mem, None);
         assert!(!POWERSHELL_SCRIPT.contains('"'), "the script travels as one argument, so it holds no double quote");
+        assert!(POWERSHELL_SCRIPT.contains("if ($s)"), "the services are listed only when asked");
+        assert!(POWERSHELL_SCRIPT.ends_with(r"'\u{0:x4}' -f [int][char]$m.Value })"), "non-ASCII leaves escaped, whatever the code page");
+        let escaped = parse_powershell(r#"{"tcp":[],"udp":[],"procs":[{"pid":1,"name":"uTorrent","path":"C:\\Users\\Jos\u00e9\\u.exe","desc":"\u00b5Torrent \ud83d\ude00"}]}"#).unwrap();
+        assert_eq!(escaped.procs[0].desc.as_deref(), Some("µTorrent 😀"));
+        assert_eq!(escaped.procs[0].path, "C:\\Users\\José\\u.exe");
+    }
+
+    #[test]
+    fn powershell_memory_cpu_description_and_services() {
+        // As captured on Windows 11: another user's process has a working set but no CPU time or description.
+        let text = "\u{feff}{\"tcp\":[{\"a\":\"0.0.0.0\",\"p\":80,\"pid\":4864},{\"a\":\"127.0.0.1\",\"p\":52341,\"pid\":21104}],\"udp\":[],\"procs\":[{\"pid\":4864,\"name\":\"httpd\",\"path\":\"\",\"started\":null,\"mem\":11534336,\"cpu\":null,\"desc\":\"\"},{\"pid\":21104,\"name\":\"Code\",\"path\":\"C:\\\\Users\\\\me\\\\AppData\\\\Local\\\\Programs\\\\Microsoft VS Code\\\\Code.exe\",\"started\":\"2026-11-30T05:02:11.0000000Z\",\"mem\":700448768,\"cpu\":68.109375,\"desc\":\"Visual Studio Code\"},{\"pid\":23580,\"name\":\"uTorrent\",\"path\":\"C:\\\\u\\\\uTorrent.exe\",\"started\":null,\"mem\":1,\"cpu\":1.5,\"desc\":\"µTorrent\"}],\"svc\":[{\"pid\":4864,\"n\":\"Apache\",\"d\":\"Apache\",\"x\":\"C:\\\\Apache24\\\\bin\\\\httpd.exe -k runservice\",\"co\":\"Apache Software Foundation\"},{\"pid\":1912,\"n\":\"RpcSs\",\"d\":\"Remote Procedure Call (RPC)\",\"x\":\"C:\\\\WINDOWS\\\\system32\\\\svchost.exe -k rpcss -p\"},{\"pid\":1912,\"n\":\"RpcEptMapper\",\"d\":\"RPC Endpoint Mapper\",\"x\":\"C:\\\\WINDOWS\\\\system32\\\\svchost.exe -k RPCSS -p\"},{\"pid\":0,\"n\":\"Stopped\",\"d\":\"x\",\"x\":\"\"}]}";
+        let r = parse_powershell(text).unwrap();
+        let code = r.procs.iter().find(|p| p.pid == 21104).unwrap();
+        assert_eq!((code.mem, code.cpu, code.desc.as_deref()), (Some(700_448_768), Some(68.109375), Some("Visual Studio Code")));
+        let httpd = r.procs.iter().find(|p| p.pid == 4864).unwrap();
+        assert_eq!((httpd.mem, httpd.cpu, httpd.desc.as_deref()), (Some(11_534_336), None, Some("")));
+        assert_eq!(r.procs.iter().find(|p| p.pid == 23580).unwrap().desc.as_deref(), Some("µTorrent"), "UTF-8 survives");
+        let s = services_by_pid(&r.svc, "C:\\Windows");
+        assert_eq!(s[&4864], vec![ServiceRef { name: "Apache".into(), display: "Apache".into(), exe: Some("C:\\Apache24\\bin\\httpd.exe".into()), company: Some("Apache Software Foundation".into()) }]);
+        assert_eq!(s[&1912][0].company, None, "no company given, none invented");
+        assert_eq!(s[&1912].iter().map(|x| x.display.as_str()).collect::<Vec<_>>(), vec!["Remote Procedure Call (RPC)", "RPC Endpoint Mapper"], "sorted by the name people see");
+        assert!(!s.contains_key(&0), "a stopped service has no process");
     }
 
     #[test]
@@ -1550,7 +2088,7 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         let mut g = Gathered { os: "macos".into(), own_uid: Some(501), own_pid: 99999, shell_pids: vec![4242], ..Default::default() };
         g.socks = parse_lsof_sockets(LSOF);
         g.socks.extend(parse_netstat_macos(NETSTAT, Proto::Tcp).into_iter().filter(|s| s.pid == Some(1)));
-        g.procs = parse_ps_table("    1     0 root     1 Sun Oct 11 00:09:02 2026     /sbin/launchd\n  647   501 macbookpro   647 Sun Oct 11 00:09:02 2026     /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  720   501 macbookpro   720 Sun Oct 11 00:13:40 2026     /opt/homebrew/opt/mongodb-community/bin/mongod\n  725   501 macbookpro   725 Sun Oct 11 00:13:40 2026     /opt/homebrew/opt/node/bin/node\n  889   501 macbookpro   863 Sun Oct 11 00:13:47 2026     /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)\n 2842   501 macbookpro  2791 Sun Oct 11 00:10:00 2026     /Applications/Docker.app/Contents/MacOS/com.docker.backend\n");
+        g.procs = parse_ps_table("    1     0 root     1  13904 12:47.37 Sun Oct 11 00:09:02 2026     /sbin/launchd\n  647   501 macbookpro   647  30720 0:20.10 Sun Oct 11 00:09:02 2026     /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\n  720   501 macbookpro   720  51200 1:02.00 Sun Oct 11 00:13:40 2026     /opt/homebrew/opt/mongodb-community/bin/mongod\n  725   501 macbookpro   725  80412 0:07.50 Sun Oct 11 00:13:40 2026     /opt/homebrew/opt/node/bin/node\n  889   501 macbookpro   863 208896 0:01.05 Sun Oct 11 00:13:47 2026     /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)\n 2842   501 macbookpro  2791 409600 3:00.00 Sun Oct 11 00:10:00 2026     /Applications/Docker.app/Contents/MacOS/com.docker.backend\n");
         for (pid, info) in &g.procs {
             g.exes.insert(*pid, info.comm.clone());
         }
@@ -1580,6 +2118,16 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         assert_eq!(cc.why_not.as_deref(), Some("Part of macOS — not stoppable from here."));
         let docker = row(8080);
         assert_eq!(docker.container.as_ref().map(|c| c.name.as_str()), Some("webshop-proxy-1"));
+        // The task manager's columns and groups.
+        assert_eq!((node.kind.as_str(), node.memory, node.admin_hint.as_ref()), ("app", Some(80_412 * 1024), None));
+        assert_eq!(node.cpu, None, "no previous listing in a unit test");
+        assert_eq!((launchd.kind.as_str(), launchd.admin_hint.as_ref()), ("system", None));
+        assert_eq!(cc.kind, "system");
+        assert_eq!(cc.description.as_deref(), Some("ControlCenter"), "the app bundle's name");
+        assert_eq!(row(57225).description.as_deref(), Some("Visual Studio Code"), "a helper is named after its app");
+        assert_eq!(docker.kind, "container");
+        assert_eq!(rows.iter().find(|r| r.port == 5433).unwrap().kind, "container");
+        assert!(rows.iter().all(|r| !r.kind.is_empty()), "every row has a group");
         // Attribution follows the container's project folder, not Docker's own cwd.
         let dir = std::env::temp_dir().join(format!("gitswitch-ports-compose-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1606,13 +2154,17 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         let mut g = gathered();
         let base = |pid: Option<u32>, name: &str, exe: Option<&str>| Listener {
             key: "k".into(), proto: "tcp".into(), port: 1, addresses: vec![], scope: "all".into(), pid, name: Some(name.into()), exe: exe.map(String::from), cwd: None, started_at: None, user: None, ours: false, workspace: None, clone: None, copy: None, container: None, killable: false, why_not: None,
+            kind: String::new(), memory: None, cpu: None, description: None, publisher: None, services: vec![], admin_hint: None,
         };
         assert_eq!(why_not_killable(&base(None, "x", None), &g).unwrap(), "Another user's process — the system shows no process id without an administrator.");
         assert_eq!(why_not_killable(&base(Some(99999), "x", None), &g).unwrap(), "This is GitSwitch itself.");
         assert_eq!(why_not_killable(&base(Some(4242), "zsh", None), &g).unwrap(), "The terminal drawer's own shell — close the drawer instead.");
         assert_eq!(why_not_killable(&base(Some(1), "launchd", None), &g).unwrap(), "A system process (pid 1) — not stoppable from here.");
-        g.procs.insert(7777, ProcInfo { uid: 0, user: "root".into(), pgid: 7777, started_at: None, comm: "/usr/local/bin/x".into() });
+        g.procs.insert(7777, ProcInfo { uid: 0, user: "root".into(), pgid: 7777, comm: "/usr/local/bin/x".into(), ..Default::default() });
         assert_eq!(why_not_killable(&base(Some(7777), "x", None), &g).unwrap(), "Owned by root — needs an administrator: stop it from Terminal with sudo kill 7777.");
+        // A root daemon in the OS's own folders is the OS's: never a `sudo kill`.
+        g.procs.insert(7778, ProcInfo { uid: 65, user: "_mdnsresponder".into(), pgid: 7778, comm: "/usr/sbin/mDNSResponder".into(), ..Default::default() });
+        assert_eq!(why_not_killable(&base(Some(7778), "mDNSResponder", Some("/usr/sbin/mDNSResponder")), &g).unwrap(), "Part of macOS — not stoppable from here.");
         g.containers.clear();
         assert!(why_not_killable(&base(Some(2842), "com.docker.backend", Some("/Applications/Docker.app/Contents/MacOS/com.docker.backend")), &g).unwrap().starts_with("Docker Desktop's own process"));
         assert_eq!(why_not_killable(&base(Some(725), "node", Some("/opt/homebrew/bin/node")), &g), None);
@@ -1621,6 +2173,79 @@ tcp   LISTEN 0      4096                               0.0.0.0:80         0.0.0.
         assert_eq!(why_not_killable(&base(Some(1032), "svchost", Some("C:\\Other\\svchost.exe")), &g).unwrap(), "Part of Windows — not stoppable from here.");
         assert!(why_not_killable(&base(Some(5555), "mystery", Some("")), &g).unwrap().contains("access denied"));
         assert_eq!(why_not_killable(&base(Some(7256), "node", Some("C:\\Program Files\\nodejs\\node.exe")), &g), None);
+        // A service Windows hides the process of: named after the service, or Windows' own when its program is.
+        g.services.insert(4864, vec![ServiceRef { name: "Apache".into(), display: "Apache".into(), exe: Some("C:\\Apache24\\bin\\httpd.exe".into()), company: None }]);
+        g.services.insert(5264, vec![ServiceRef { name: "sshd".into(), display: "OpenSSH SSH Server".into(), exe: Some(format!("{}\\System32\\OpenSSH\\sshd.exe", std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into()))), company: Some("Microsoft Corporation".into()) }]);
+        assert_eq!(why_not_killable(&base(Some(4864), "httpd", None), &g).unwrap(), "A Windows service (Apache) — stopping it needs an administrator.");
+        assert_eq!(why_not_killable(&base(Some(5264), "sshd", None), &g).unwrap(), "Part of Windows — not stoppable from here.");
+    }
+
+    #[test]
+    fn groups_and_what_to_run_instead() {
+        let mut g = gathered();
+        let row = |g: &Gathered, pid: Option<u32>, name: &str, exe: Option<&str>| {
+            let mut r = Listener {
+                key: "k".into(), proto: "tcp".into(), port: 5432, addresses: vec![], scope: "all".into(), pid, name: Some(name.into()), exe: exe.map(String::from), cwd: None, started_at: None, user: None, ours: false, workspace: None, clone: None, copy: None, container: None, killable: false, why_not: None,
+                kind: String::new(), memory: None, cpu: None, description: None, publisher: None, services: vec![], admin_hint: None,
+            };
+            r.why_not = why_not_killable(&r, g);
+            r.killable = r.why_not.is_none();
+            let k = kind_of(&r, g);
+            (k, admin_hint(&r, k, g).map(|h| (h.action, h.command)))
+        };
+        assert_eq!(row(&g, Some(725), "node", Some("/opt/homebrew/bin/node")), ("app", None));
+        assert_eq!(row(&g, Some(99999), "gitswitch", None), ("gitswitch", None));
+        assert_eq!(row(&g, Some(4242), "zsh", None), ("gitswitch", None));
+        assert_eq!(row(&g, Some(1), "launchd", None), ("system", None));
+        g.procs.insert(7777, ProcInfo { uid: 0, user: "root".into(), pgid: 7777, comm: "/usr/local/bin/pgx".into(), ..Default::default() });
+        assert_eq!(row(&g, Some(7777), "pgx", Some("/usr/local/bin/pgx")), ("service", Some(("stop".into(), "sudo kill 7777".into()))));
+        assert_eq!(row(&g, None, "?", None), ("unknown", Some(("identify".into(), "sudo lsof -nP -i :5432".into()))));
+        g.containers.clear();
+        assert_eq!(row(&g, Some(2842), "com.docker.backend", Some("/Applications/Docker.app/Contents/MacOS/com.docker.backend")), ("service", None), "Docker's own process: no kill to suggest");
+        g.os = "linux".into();
+        assert_eq!(row(&g, None, "?", None).1, Some(("identify".into(), "sudo ss -tulpn 'sport = :5432'".into())));
+        g.os = "windows".into();
+        g.own_uid = None;
+        g.services.insert(4864, vec![ServiceRef { name: "Apache2.4".into(), display: "Apache".into(), exe: Some("C:\\Apache24\\bin\\httpd.exe".into()), company: None }]);
+        assert_eq!(row(&g, Some(4864), "httpd", None), ("service", Some(("stop".into(), "net stop \"Apache2.4\"".into()))));
+        assert_eq!(row(&g, Some(23364), "Challenge", None), ("service", Some(("stop".into(), "taskkill /PID 23364 /T /F".into()))), "an elevated program: Windows hides it, taskkill ends it");
+        assert_eq!(row(&g, Some(1912), "svchost", None), ("system", None), "Windows' own services are not the person's to stop");
+        assert_eq!(row(&g, Some(4), "System", None), ("system", None));
+        // A hardware maker's service in the driver store is theirs, not Windows'.
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        g.services.insert(4924, vec![ServiceRef { name: "ArmouryCrateControlInterface".into(), display: "Armoury Crate Control Interface".into(), exe: Some(format!("{}\\System32\\DriverStore\\FileRepository\\asus.inf_amd64_1\\ArmouryCrateControlInterface.exe", root)), company: None }]);
+        assert_eq!(row(&g, Some(4924), "ArmouryCrateControlInterface", None), ("service", Some(("stop".into(), "net stop \"ArmouryCrateControlInterface\"".into()))));
+        assert!(is_system_exe(&format!("{}\\System32\\OpenSSH\\sshd.exe", root), "windows"));
+        assert!(!is_system_exe(&format!("{}\\system32\\DriverStore\\x\\y.exe", root.to_uppercase()), "windows"));
+        // In Windows' own folder but made by someone else: theirs, as its file says.
+        g.services.insert(4925, vec![ServiceRef { name: "AsusCI".into(), display: "Armoury Crate Control Interface".into(), exe: Some(format!("{}\\System32\\ASUSACCI\\ArmouryCrateControlInterface.exe", root)), company: Some("ASUSTeK COMPUTER INC.".into()) }]);
+        assert_eq!(row(&g, Some(4925), "ArmouryCrateControlInterface", None).0, "service");
+        g.services.insert(4926, vec![ServiceRef { name: "W32Time".into(), display: "Windows Time".into(), exe: Some(format!("{}\\System32\\svchost.exe", root)), company: Some("Microsoft Corporation".into()) }]);
+        assert_eq!(row(&g, Some(4926), "w32tm", None).0, "system");
+        g.services.insert(4927, vec![ServiceRef { name: "x".into(), display: "x".into(), exe: Some(format!("{}\\System32\\x.exe", root)), company: None }]);
+        assert_eq!(row(&g, Some(4927), "x", None).0, "system", "no company named: the folder decides");
+        // A program the person runs from Windows' folder, by another maker: theirs to end.
+        g.companies.insert(4928, "Contoso Ltd.".into());
+        let tool = format!("{}\\System32\\tool.exe", root);
+        assert_eq!(row(&g, Some(4928), "tool", Some(tool.as_str())).0, "app");
+        g.companies.insert(4929, "Microsoft Corporation".into());
+        let notepad = format!("{}\\System32\\notepad.exe", root);
+        assert_eq!(row(&g, Some(4929), "notepad", Some(notepad.as_str())).0, "system");
+    }
+
+    #[test]
+    fn descriptions_per_os() {
+        let mut g = gathered();
+        let svc = |d: &str| ServiceRef { name: d.into(), display: d.into(), exe: None, company: None };
+        assert_eq!(description_of(Some(889), Some("/Applications/Visual Studio Code.app/Contents/MacOS/Electron"), &[], &g).as_deref(), Some("Visual Studio Code"));
+        g.os = "linux".into();
+        assert_eq!(description_of(Some(889), Some("/opt/x.app/bin/x"), &[], &g), None, "app bundles are macOS's");
+        assert_eq!(description_of(Some(901), None, &[svc("nginx")], &g).as_deref(), Some("nginx"));
+        g.os = "windows".into();
+        g.descriptions.insert(21104, "Visual Studio Code".into());
+        assert_eq!(description_of(Some(21104), None, &[], &g).as_deref(), Some("Visual Studio Code"));
+        assert_eq!(description_of(Some(1912), None, &[svc("Remote Procedure Call (RPC)"), svc("RPC Endpoint Mapper")], &g), None, "several services are listed, not one named");
+        assert_eq!(description_of(Some(4864), None, &[svc("  ")], &g), None);
     }
 
     #[test]

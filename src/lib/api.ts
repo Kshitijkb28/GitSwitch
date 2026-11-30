@@ -65,6 +65,40 @@ export interface Listener {
   killable: boolean;
   /** When not killable: why, in plain words. */
   why_not: string | null;
+  /**
+   * The page's group: app (the person can end it), container, service (needs
+   * an administrator), system (part of the OS), gitswitch (GitSwitch itself or
+   * its terminal's shell), unknown (the OS names no process).
+   */
+  kind: "app" | "container" | "service" | "system" | "gitswitch" | "unknown";
+  /** Resident memory in bytes (Windows: the working set). */
+  memory: number | null;
+  /** CPU use since the previous listing, percent of the whole machine; null on the first. */
+  cpu: number | null;
+  /** What the OS calls the program: a Windows file description or service, a macOS app. */
+  description: string | null;
+  /** Who made the program, as its file says (Windows). */
+  publisher: string | null;
+  /** The services it runs (Windows), or its systemd unit (Linux). */
+  services: ServiceRef[];
+  /** What to run in an administrator's terminal, when GitSwitch may not end it. */
+  admin_hint: AdminHint | null;
+}
+
+export interface ServiceRef {
+  /** What `net stop` / `systemctl` take. */
+  name: string;
+  /** The name people see. */
+  display: string;
+  exe: string | null;
+  company: string | null;
+}
+
+export interface AdminHint {
+  action: "stop" | "identify";
+  /** Where to run it, in plain words. */
+  shell: string;
+  command: string;
 }
 
 export interface PortsReport {

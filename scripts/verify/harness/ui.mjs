@@ -1197,22 +1197,32 @@ async function openSettingsPage(browser, server, opts = {}) {
   return page;
 }
 
-/** The Ports page against a mocked backend: a listing of rows, and what Stop answers. */
+/**
+ * The Ports page against a mocked backend: a listing (rows, and the OS it came
+ * from), what End task answers, and the clipboard and opener calls recorded.
+ */
 async function openPortsPage(browser, server, opts = {}) {
   const cfg = {
     rows: opts.rows ?? PORT_ROWS,
+    os: opts.os ?? "macos",
+    notes: opts.notes ?? ["Processes of other users (including root) are listed from netstat; GitSwitch cannot inspect their folder or stop them."],
     killResult: opts.killResult ?? null,
     latency: opts.latency ?? 0,
     storage: opts.storage ?? {},
     /** The address's query, as a repository's workspace line opens the page ("?clone=…"). */
     query: opts.query ?? "",
+    width: opts.width ?? 1280,
   };
   const page = await browser.newPage();
-  await page.setViewport({ width: 1280, height: 900 });
+  await page.setViewport({ width: cfg.width, height: 900 });
   await page.evaluateOnNewDocument((cfg) => {
     window.__CALLS__ = [];
+    window.__CLIPBOARD__ = null;
     localStorage.clear();
     for (const [k, v] of Object.entries(cfg.storage)) localStorage.setItem(`gitswitch:${k}`, JSON.stringify(v));
+    try {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (s) => { window.__CLIPBOARD__ = s; return Promise.resolve(); } } });
+    } catch {}
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     window.__TAURI_INTERNALS__ = {
       invoke: async (cmd, args) => {
@@ -1220,7 +1230,7 @@ async function openPortsPage(browser, server, opts = {}) {
         switch (cmd) {
           case "ports_list":
             if (cfg.latency) await wait(cfg.latency);
-            return { os: "macos", docker: "ok", took_ms: 50, notes: ["Processes of other users (including root) are listed from netstat; GitSwitch cannot inspect their folder or stop them."], rows: cfg.rows };
+            return { os: cfg.os, docker: "ok", took_ms: 50, notes: cfg.notes, rows: cfg.rows };
           case "ports_kill":
             return cfg.killResult ?? { pid: args.pid, ended: true, how: "term", group: true, message: `Stopped ${args.name} (pid ${args.pid}).` };
           case "ports_container_stop":
@@ -1232,16 +1242,45 @@ async function openPortsPage(browser, server, opts = {}) {
     };
   }, cfg);
   await page.goto(`${server.url}/ports${cfg.query}`, { waitUntil: "networkidle0" });
-  await page.waitForFunction(() => document.body.innerText.includes("Every listener on this"), { timeout: 5000 });
+  await page.waitForFunction(() => /Every program listening|programs? (is|are) using|Nothing is listening/.test(document.body.innerText), { timeout: 5000 });
   return page;
 }
 
+/** A listing row with every field the backend sends; `over` changes what a test needs. */
+function portRow(over) {
+  return {
+    key: "", proto: "tcp", port: 0, addresses: ["127.0.0.1"], scope: "loopback", pid: null, name: null, exe: null, cwd: null, started_at: null, user: null,
+    ours: false, workspace: null, clone: null, copy: null, container: null, killable: false, why_not: null,
+    kind: "app", memory: null, cpu: null, description: null, publisher: null, services: [], admin_hint: null,
+    ...over,
+  };
+}
+
+// macOS: indices 0–4 are what the workspace tests reuse; the rest follow.
 const PORT_ROWS = [
-  { key: "tcp:18789:725", proto: "tcp", port: 18789, addresses: ["127.0.0.1", "::1"], scope: "loopback", pid: 725, name: "node", exe: "/opt/homebrew/bin/node", cwd: "/Users/me/Documents/Acme/gitswitch", started_at: "2026-10-11T01:00:00+05:30", user: "me", ours: true, workspace: "abc12345", clone: { path: "/Users/me/Documents/Acme/gitswitch", name: "gitswitch", profile_name: "Kirmada" }, container: null, killable: true, why_not: null },
-  { key: "tcp:27017:720", proto: "tcp", port: 27017, addresses: ["127.0.0.1", "::1"], scope: "loopback", pid: 720, name: "mongod", exe: "/opt/homebrew/bin/mongod", cwd: "/opt/homebrew", started_at: "2026-10-11T00:13:40+05:30", user: "me", ours: false, workspace: null, clone: null, container: null, killable: true, why_not: null },
-  { key: "tcp:8080:2842", proto: "tcp", port: 8080, addresses: ["*"], scope: "all", pid: 2842, name: "com.docker.backend", exe: null, cwd: null, started_at: null, user: "me", ours: false, workspace: null, clone: null, container: { id: "f50b929f94ba", name: "webshop-proxy-1", project: "webshop", service: "proxy", working_dir: "/Users/me/x", container_port: 80 }, killable: false, why_not: "Published by Docker — stop the container instead." },
-  { key: "tcp:8021:1", proto: "tcp", port: 8021, addresses: ["127.0.0.1", "::1"], scope: "loopback", pid: 1, name: "launchd", exe: "/sbin/launchd", cwd: null, started_at: null, user: "root", ours: false, workspace: null, clone: null, container: null, killable: false, why_not: "Owned by root — needs an administrator: stop it from Terminal with sudo kill 1." },
-  { key: "tcp:5000:999", proto: "tcp", port: 5000, addresses: ["*"], scope: "all", pid: 999, name: "python3", exe: "/usr/bin/python3", cwd: "/Users/me/Documents/releaseengineeringautomationandplatforminfrastructureteamnotifications/workspace/apps/web/server", started_at: null, user: "me", ours: false, workspace: null, clone: null, container: null, killable: true, why_not: null },
+  portRow({ key: "tcp:18789:725", port: 18789, addresses: ["127.0.0.1", "::1"], pid: 725, name: "node", exe: "/opt/homebrew/bin/node", cwd: "/Users/me/Documents/Acme/gitswitch", started_at: "2026-10-11T01:00:00+05:30", user: "me", ours: true, workspace: "abc12345", clone: { path: "/Users/me/Documents/Acme/gitswitch", name: "gitswitch", profile_name: "Kirmada" }, killable: true, kind: "app", memory: 125829120, cpu: 1.5 }),
+  portRow({ key: "tcp:27017:720", port: 27017, addresses: ["127.0.0.1", "::1"], pid: 720, name: "mongod", exe: "/opt/homebrew/bin/mongod", cwd: "/opt/homebrew", started_at: "2026-10-11T00:13:40+05:30", user: "me", killable: true, kind: "app", memory: 52428800, cpu: 0.2 }),
+  portRow({ key: "tcp:8080:2842", port: 8080, addresses: ["*"], scope: "all", pid: 2842, name: "com.docker.backend", user: "me", container: { id: "f50b929f94ba", name: "webshop-proxy-1", project: "webshop", service: "proxy", working_dir: "/Users/me/x", container_port: 80 }, why_not: "Published by Docker — stop the container instead.", kind: "container" }),
+  portRow({ key: "tcp:8021:1", port: 8021, addresses: ["127.0.0.1", "::1"], pid: 1, name: "launchd", exe: "/sbin/launchd", user: "root", why_not: "A system process (pid 1) — not stoppable from here.", kind: "system", memory: 14237696 }),
+  portRow({ key: "tcp:5000:999", port: 5000, addresses: ["*"], scope: "all", pid: 999, name: "python3", exe: "/usr/bin/python3", cwd: "/Users/me/Documents/releaseengineeringautomationandplatforminfrastructureteamnotifications/workspace/apps/web/server", user: "me", killable: true, kind: "app", memory: 31457280, cpu: 0 }),
+  portRow({ key: "tcp:18791:725", port: 18791, pid: 725, name: "node", exe: "/opt/homebrew/bin/node", cwd: "/Users/me/Documents/Acme/gitswitch", started_at: "2026-10-11T01:00:00+05:30", user: "me", ours: true, workspace: "abc12345", clone: { path: "/Users/me/Documents/Acme/gitswitch", name: "gitswitch", profile_name: "Kirmada" }, killable: true, kind: "app", memory: 125829120, cpu: 1.5 }),
+  portRow({ key: "tcp:5433:1234", port: 5433, addresses: ["*"], scope: "all", pid: 1234, name: "postgres", exe: "/Library/PostgreSQL/16/bin/postgres", user: "postgres", why_not: "Owned by postgres — needs an administrator: stop it from Terminal with sudo kill 1234.", kind: "service", memory: 20971520, admin_hint: { action: "stop", shell: "Terminal", command: "sudo kill 1234" } }),
+];
+
+// Windows, as GitSwitch reads it there: services by name, Windows' own parts, an app with a description.
+const WIN_PORT_ROWS = [
+  portRow({ key: "tcp:52341:21104", port: 52341, pid: 21104, name: "Code", exe: "C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe", started_at: "2026-11-30T05:02:11Z", killable: true, kind: "app", memory: 700448768, cpu: 3.2, description: "Visual Studio Code", publisher: "Microsoft Corporation" }),
+  portRow({ key: "tcp:80:4864", port: 80, addresses: ["*"], scope: "all", pid: 4864, name: "httpd", why_not: "A Windows service (Apache) — stopping it needs an administrator.", kind: "service", memory: 11534336, description: "Apache", publisher: "Apache Software Foundation", services: [{ name: "Apache2.4", display: "Apache", exe: "C:\\Apache24\\bin\\httpd.exe", company: "Apache Software Foundation" }], admin_hint: { action: "stop", shell: "an administrator terminal (PowerShell or Command Prompt, opened with Run as administrator)", command: "net stop \"Apache2.4\"" } }),
+  portRow({ key: "tcp:443:4864", port: 443, addresses: ["*"], scope: "all", pid: 4864, name: "httpd", why_not: "A Windows service (Apache) — stopping it needs an administrator.", kind: "service", memory: 11534336, description: "Apache", publisher: "Apache Software Foundation", services: [{ name: "Apache2.4", display: "Apache", exe: "C:\\Apache24\\bin\\httpd.exe", company: "Apache Software Foundation" }], admin_hint: { action: "stop", shell: "an administrator terminal (PowerShell or Command Prompt, opened with Run as administrator)", command: "net stop \"Apache2.4\"" } }),
+  portRow({ key: "udp:5355:2936", proto: "udp", port: 5355, addresses: ["*"], scope: "all", pid: 2936, name: "svchost", why_not: "Part of Windows — not stoppable from here.", kind: "system", memory: 8388608, description: "DNS Client", publisher: "Microsoft Corporation", services: [{ name: "Dnscache", display: "DNS Client", exe: "C:\\WINDOWS\\system32\\svchost.exe", company: "Microsoft Corporation" }] }),
+  portRow({ key: "tcp:445:4", port: 445, addresses: ["*"], scope: "all", pid: 4, name: "System", why_not: "A system process (pid 4) — not stoppable from here.", kind: "system", memory: 5242880 }),
+  portRow({ key: "tcp:23364:23364", port: 5000, addresses: ["*"], scope: "all", pid: 23364, name: "Challenge", why_not: "Windows did not say what this process is (access denied) — likely a service; stop it from an administrator terminal.", kind: "service", memory: 12582912, cpu: 0.5, admin_hint: { action: "stop", shell: "an administrator terminal (PowerShell or Command Prompt, opened with Run as administrator)", command: "taskkill /PID 23364 /T /F" } }),
+];
+
+// Linux without root: another user's socket has no process to name.
+const LINUX_PORT_ROWS = [
+  portRow({ key: "tcp:3000:725", port: 3000, addresses: ["*"], scope: "all", pid: 725, name: "node", exe: "/usr/bin/node", cwd: "/home/me/web", user: "me", killable: true, kind: "app", memory: 80000000, cpu: 12.4 }),
+  portRow({ key: "tcp:5432:-", port: 5432, addresses: ["127.0.0.1"], why_not: "Another user's process — the system shows no process id without an administrator.", kind: "unknown", admin_hint: { action: "identify", shell: "Terminal", command: "sudo ss -tulpn 'sport = :5432'" } }),
 ];
 
 /**
@@ -6029,91 +6068,201 @@ try {
     await page.close();
   }
 
-  section("Ports: who holds a port, and stopping it");
+  section("Ports: a task manager for listening ports");
+  // Helpers: a program's row by its shown name, its cells, and clicking inside it.
+  const ptRow = (page, title) =>
+    page.evaluate((title) => {
+      const row = [...document.querySelectorAll("[data-program]")].find((r) => r.querySelector("span")?.innerText === title || r.innerText.split("\n")[0].trim() === title || r.innerText.startsWith(title));
+      if (!row) return null;
+      return {
+        text: row.innerText,
+        expanded: row.getAttribute("aria-expanded") === "true",
+        buttons: [...row.querySelectorAll("button")].map((b) => ({ t: b.innerText.trim(), d: b.disabled, label: b.getAttribute("aria-label") })),
+        locked: row.querySelector("[title] svg")?.parentElement?.getAttribute("title") ?? null,
+      };
+    }, title);
+  const ptClick = (page, title, label) =>
+    page.evaluate((title, label) => {
+      const row = [...document.querySelectorAll("[data-program]")].find((r) => r.innerText.startsWith(title));
+      const b = row && [...row.querySelectorAll("button")].find((x) => x.innerText.trim() === label || x.getAttribute("aria-label") === label);
+      if (!b) return false;
+      b.click();
+      return true;
+    }, title, label);
+  const ptOpen = (page, title) =>
+    page.evaluate((title) => {
+      const row = [...document.querySelectorAll("[data-program]")].find((r) => r.innerText.startsWith(title));
+      row?.click();
+      return !!row;
+    }, title);
+  const ptTitles = (page) => page.evaluate(() => [...document.querySelectorAll("[data-program]")].map((r) => r.innerText.split("\n")[0].trim()));
+  const ptGroups = (page) => page.evaluate(() => [...document.querySelectorAll("[data-nav^='s:']")].map((b) => ({ t: b.innerText.trim(), open: b.closest("[role=row]").getAttribute("aria-expanded") === "true" })));
+  const ptDialog = (page) => page.evaluate(() => document.querySelector('[role="dialog"]')?.innerText ?? "");
+  const ptDialogClick = (page, label) => page.evaluate((label) => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.innerText.trim() === label)?.click(), label);
+  const ptCalls = (page, cmd) => page.evaluate((cmd) => window.__CALLS__.filter((c) => c.cmd === cmd).map((c) => c.args), cmd);
   {
     const page = await openPortsPage(browser, server);
-    await page.waitForFunction(() => document.body.innerText.includes("of 5"), { timeout: 4000 }).catch(() => null);
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
     let s = await text(page);
-    ok("a listener from one of my repositories shows its clone and profile", s.includes("gitswitch · Kirmada") && s.includes("node · pid 725"));
-    ok("  the toggle defaults to my folders when any row has one, hiding the rest", s.includes("1 of 5") && !s.includes("mongod"), s.slice(s.indexOf("Only my"), s.indexOf("Only my") + 60));
-    await page.evaluate(() => document.querySelector('[aria-label="Only my repositories\' folders"]')?.click());
+    ok("the page says how many programs use how many ports, and how many the person can end", s.includes("6 programs are using 7 ports on this Mac · you can end 3"), s.slice(0, 200));
+    ok("  my repositories' programs only, at first, when any row has one — and the switch says so", JSON.stringify(await ptTitles(page)) === JSON.stringify(["Node.js"]) && s.includes("1 of 6 programs") && (await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Only my repositories")?.getAttribute("aria-pressed"))) === "true", JSON.stringify(await ptTitles(page)));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Only my repositories")?.click());
+    await sleep(200);
+    const heads = await ptGroups(page);
+    ok("switched off: four groups in Task Manager's order — apps, containers, services, the system", heads.map((h) => h.t.split(" (")[0]).join(" | ") === "Apps | Docker containers | Services and other users' programs | macOS", JSON.stringify(heads));
+    ok("  the system's own group starts folded, the rest open", heads.map((h) => h.open).join() === "true,true,true,false", JSON.stringify(heads));
+    ok("  one row per program: node's two ports are one row, named the way people know it", (await ptTitles(page)).filter((t) => t === "Node.js").length === 1 && (await ptRow(page, "Node.js"))?.text.includes("18789") && (await ptRow(page, "Node.js"))?.text.includes("18791"), JSON.stringify(await ptTitles(page)));
+    ok("  with its memory, CPU and start", (await ptRow(page, "Node.js"))?.text.includes("120 MB") && (await ptRow(page, "Node.js"))?.text.includes("1.5%"), (await ptRow(page, "Node.js"))?.text);
+    ok("  a database is named for what it is, its file name beside it", (await ptRow(page, "MongoDB database"))?.text.includes("mongod"), JSON.stringify(await ptTitles(page)));
+    ok("  launchd is in the folded macOS group, not on screen", !(await ptTitles(page)).includes("macOS service launcher") && heads.at(-1)?.t.startsWith("macOS (1)"));
+    // Sorting.
+    const appsOrder = async () => (await ptTitles(page)).filter((t) => ["Node.js", "MongoDB database", "Python"].includes(t));
+    ok("by name at first", JSON.stringify(await appsOrder()) === JSON.stringify(["MongoDB database", "Node.js", "Python"]), JSON.stringify(await appsOrder()));
+    await page.evaluate(() => [...document.querySelectorAll("[role=columnheader] button")].find((b) => b.innerText.startsWith("Memory"))?.click());
+    await sleep(150);
+    ok("Memory sorts the biggest first, within each group", JSON.stringify(await appsOrder()) === JSON.stringify(["Node.js", "MongoDB database", "Python"]) && (await page.evaluate(() => [...document.querySelectorAll("[role=columnheader]")].find((h) => h.innerText.startsWith("Memory"))?.getAttribute("aria-sort"))) === "descending", JSON.stringify(await appsOrder()));
+    await page.evaluate(() => [...document.querySelectorAll("[role=columnheader] button")].find((b) => b.innerText.startsWith("Memory"))?.click());
+    await sleep(150);
+    ok("  and again the smallest first", JSON.stringify(await appsOrder()) === JSON.stringify(["Python", "MongoDB database", "Node.js"]), JSON.stringify(await appsOrder()));
+    ok("  remembered for the next visit", (await page.evaluate(() => localStorage.getItem("gitswitch:ports.sort"))) === JSON.stringify({ key: "memory", dir: "asc" }));
+    await page.evaluate(() => [...document.querySelectorAll("[role=columnheader] button")].find((b) => b.innerText.startsWith("Name"))?.click());
+    // Searching.
+    await page.type('[aria-label="Search ports"]', "27017");
+    await sleep(250);
+    s = await text(page);
+    ok("search finds a port's program", JSON.stringify(await ptTitles(page)) === JSON.stringify(["MongoDB database"]) && s.includes("1 of 6 programs"), JSON.stringify(await ptTitles(page)));
+    await page.click('[aria-label="Search ports"]', { clickCount: 3 });
+    await page.keyboard.type("8021");
+    await sleep(250);
+    ok("  even inside a folded group, which opens to show it", JSON.stringify(await ptTitles(page)) === JSON.stringify(["macOS service launcher"]), JSON.stringify(await ptTitles(page)));
+    await page.keyboard.press("Escape");
+    await sleep(200);
+    ok("  Escape clears it", (await page.evaluate(() => document.querySelector('[aria-label="Search ports"]').value)) === "" && (await ptTitles(page)).length === 5, JSON.stringify(await ptTitles(page)));
+    // Opening a row.
+    await ptOpen(page, "Node.js");
     await sleep(200);
     s = await text(page);
-    const stopOf = (name) => page.evaluate((n) => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes(n));
-      const b = li && [...li.querySelectorAll("button")].find((x) => x.innerText.trim() === "Stop");
-      return b ? { disabled: b.disabled, title: b.title } : null;
-    }, name);
-    ok("  unticked, every port is listed — a root process with its Stop disabled and the reason under the row", s.includes("5 of 5") && (await stopOf("launchd"))?.disabled === true && (await stopOf("launchd"))?.title.startsWith("Owned by root") && s.includes("sudo kill 1"), JSON.stringify(await stopOf("launchd")));
-    await page.type('[aria-label="Filter ports"]', "27017");
-    await sleep(250);
-    s = await text(page);
-    ok("  the filter narrows by port", s.includes("1 of 5") && s.includes("mongod") && !s.includes("launchd"));
-    // A controlled input: cleared the way a person would, so React sees it.
-    await page.click('[aria-label="Filter ports"]', { clickCount: 3 });
-    await page.keyboard.press("Backspace");
-    await page.waitForFunction(() => document.body.innerText.includes("5 of 5"), { timeout: 4000 }).catch(() => null);
-    // Stop asks first, naming the process, the port and where it came from.
-    const clickStopIn = (needle) => page.evaluate((n) => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes(n));
-      const b = li && [...li.querySelectorAll("button")].find((x) => x.innerText.trim() === "Stop");
-      if (!b) return false;
-      b.click();
-      return true;
-    }, needle);
-    ok("  (the node row is back once the filter is cleared)", await clickStopIn("node · pid 725"));
-    await sleep(250);
-    s = await text(page);
-    ok("Stop asks first, naming the process, the port and the clone it came from", s.includes("Stop node (pid 725) listening on tcp 18789?") && s.includes("It was started from gitswitch."));
-    ok("  and nothing has run yet", !(await page.evaluate(() => window.__CALLS__.some((c) => c.cmd === "ports_kill"))));
-    const listsBefore = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "ports_list").length);
-    await page.evaluate(() => [...document.querySelectorAll('[role="dialog"] button, .fixed button')].find((b) => b.innerText.trim() === "Stop")?.click());
+    ok("a click opens the row: each port and who can reach it, its program, folder and repository", (await ptRow(page, "Node.js"))?.expanded && s.toLowerCase().includes("2 ports") && s.includes("This computer only") && s.includes("/opt/homebrew/bin/node") && s.includes("gitswitch · Kirmada") && s.includes("Open in GitSwitch"), s.slice(s.toLowerCase().indexOf("2 ports"), s.toLowerCase().indexOf("2 ports") + 300));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Open http://localhost:18789 in your browser")?.click());
+    await sleep(150);
+    ok("  Open sends localhost and the port to the browser", (await ptCalls(page, "plugin:opener|open_url")).some((a) => a?.url === "http://localhost:18789"), JSON.stringify(await ptCalls(page, "plugin:opener|open_url")));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Copy localhost:18791")?.click());
+    await sleep(150);
+    ok("  Copy puts the address on the clipboard", (await page.evaluate(() => window.__CLIPBOARD__)) === "localhost:18791");
+    // End task asks first.
+    ok("(End task on the Node.js row)", await ptClick(page, "Node.js", "End task"));
+    await sleep(200);
+    s = await ptDialog(page);
+    ok("End task asks first, naming the program, its PID, its ports and where it came from", s.includes("End Node.js?") && s.includes("PID 725") && s.includes("18789, 18791") && s.includes("It was started from gitswitch."), s);
+    ok("  and nothing has run yet", (await ptCalls(page, "ports_kill")).length === 0);
+    const listsBefore = (await ptCalls(page, "ports_list")).length;
+    await ptDialogClick(page, "End task");
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "ports_kill"), { timeout: 4000 }).catch(() => null);
     await sleep(300);
-    const kill = await page.evaluate(() => window.__CALLS__.find((c) => c.cmd === "ports_kill")?.args ?? null);
-    ok("  confirming stops it by pid and name, and the list is read again", kill?.pid === 725 && kill?.force === false && kill?.name === "node" && (await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "ports_list").length)) > listsBefore, JSON.stringify(kill));
-    // A Docker-published port is never pid-killed: the container is stopped.
-    const docker = await page.evaluate(() => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("webshop-proxy-1"));
-      return li ? [...li.querySelectorAll("button")].map((b) => ({ t: b.innerText.trim(), d: b.disabled })) : null;
-    });
-    ok("a port published by Docker offers Stop container (and the project), never an enabled Stop", !!docker && docker.some((b) => b.t === "Stop container" && !b.d) && docker.some((b) => b.t.startsWith("Stop project webshop")) && !docker.some((b) => b.t === "Stop" && !b.d), JSON.stringify(docker));
-    ok("(Stop container on the Docker row)", await page.evaluate(() => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("webshop-proxy-1"));
-      const b = li && [...li.querySelectorAll("button")].find((x) => x.innerText.trim() === "Stop container");
-      if (!b) return false;
-      b.click();
-      return true;
-    }));
-    await sleep(250);
-    await page.evaluate(() => [...document.querySelectorAll(".fixed button")].find((b) => b.innerText.trim() === "Stop container")?.click());
+    const kill = (await ptCalls(page, "ports_kill"))[0];
+    ok("  confirming ends it by PID and the process's own name, and the list is read again", kill?.pid === 725 && kill?.force === false && kill?.name === "node" && (await ptCalls(page, "ports_list")).length > listsBefore, JSON.stringify(kill));
+    // Docker: through Docker, never a process kill.
+    const docker = await ptRow(page, "webshop-proxy-1");
+    ok("a container's row offers Stop, never End task", !!docker && docker.buttons.some((b) => b.t === "Stop" && !b.d) && !docker.buttons.some((b) => b.t === "End task"), JSON.stringify(docker));
+    await ptClick(page, "webshop-proxy-1", "Stop");
+    await sleep(200);
+    ok("  which asks first", (await ptDialog(page)).includes("Stop container webshop-proxy-1 (project webshop)? Its published port 8080 will close."), await ptDialog(page));
+    await ptDialogClick(page, "Stop container");
     await page.waitForFunction(() => window.__CALLS__.some((c) => c.cmd === "ports_container_stop"), { timeout: 4000 }).catch(() => null);
-    const cs = await page.evaluate(() => window.__CALLS__.find((c) => c.cmd === "ports_container_stop")?.args ?? null);
-    ok("  which stops that container by its id", cs?.id === "f50b929f94ba" && cs?.project === null, JSON.stringify(cs));
+    const cs = (await ptCalls(page, "ports_container_stop"))[0];
+    ok("  and stops that container by its id", cs?.id === "f50b929f94ba" && cs?.project === null, JSON.stringify(cs));
+    // What can't be ended here says why and what to run.
+    const pg = await ptRow(page, "PostgreSQL database");
+    ok("another user's program has no End task: a lock and the reason", !!pg && !pg.buttons.some((b) => b.t === "End task") && pg.text.includes("Admin") && (pg.locked ?? "").startsWith("Owned by postgres"), JSON.stringify(pg));
+    await ptOpen(page, "PostgreSQL database");
+    await sleep(200);
+    s = await text(page);
+    ok("  opened, it says how to end it anyway, with the command to copy", s.includes("Owned by postgres — needs an administrator") && s.includes("To end it anyway, run this in Terminal:") && s.includes("sudo kill 1234"));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Copy the command")?.click());
+    await sleep(150);
+    ok("  and Copy takes the command", (await page.evaluate(() => window.__CLIPBOARD__)) === "sudo kill 1234");
     await page.close();
   }
   {
-    // A Stop the process ignored: Force stop appears, says what it does, and sends force.
+    // The right-click menu and the keyboard.
+    const page = await openPortsPage(browser, server, { storage: { "ports.onlyMine": false } });
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    const at = await page.evaluate(() => {
+      const r = [...document.querySelectorAll("[data-program]")].find((x) => x.innerText.startsWith("Node.js")).getBoundingClientRect();
+      return { x: r.left + 120, y: r.top + r.height / 2 };
+    });
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await sleep(200);
+    const items = await page.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].map((b) => b.innerText.trim()));
+    ok("a right-click opens the program's menu: end it, open or copy its address, its PID, its folder, its repository, a web search", ["End task…", "Open localhost:18789 in browser", "Open localhost:18791 in browser", "Copy localhost:18789", "Copy PID 725", "Show program file", "Show its folder", "Open gitswitch in GitSwitch", "Search online"].every((x) => items.includes(x)), JSON.stringify(items));
+    ok("  the first item has the keyboard", (await page.evaluate(() => document.activeElement?.innerText.trim())) === "End task…");
+    await page.keyboard.press("ArrowDown");
+    ok("  arrows move through it", (await page.evaluate(() => document.activeElement?.innerText.trim())) === "Open localhost:18789 in browser");
+    await page.keyboard.press("Escape");
+    await sleep(150);
+    ok("  Escape closes it and gives the keyboard back to the row", (await page.evaluate(() => document.querySelectorAll("[role=menu]").length)) === 0 && (await page.evaluate(() => document.activeElement?.getAttribute("data-program"))) === "p:725");
+    // A row that can't be ended: the menu says why, greyed.
+    await page.evaluate(() => [...document.querySelectorAll("[data-program]")].find((x) => x.innerText.startsWith("PostgreSQL"))?.querySelector("[data-more]")?.click());
+    await sleep(200);
+    const locked = await page.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].map((b) => ({ t: b.innerText.trim(), d: b.getAttribute("aria-disabled"), title: b.title })));
+    ok("  ⋯ on a program GitSwitch may not end: End task greyed with the reason, the command to copy offered", locked.some((i) => i.t === "End task…" && i.d === "true" && i.title.startsWith("Owned by postgres")) && locked.some((i) => i.t === "Copy the administrator command"), JSON.stringify(locked));
+    await page.keyboard.press("Escape");
+    await sleep(100);
+    // Keyboard: arrows walk rows and groups; Delete asks to end; Enter opens.
+    await page.evaluate(() => [...document.querySelectorAll("[data-program]")].find((x) => x.innerText.startsWith("MongoDB"))?.focus());
+    await page.keyboard.press("ArrowDown");
+    ok("the arrows walk the rows", (await page.evaluate(() => document.activeElement?.innerText.split("\n")[0].trim())) === "Node.js");
+    await page.keyboard.press("Enter");
+    await sleep(150);
+    ok("  Enter opens the row", (await ptRow(page, "Node.js"))?.expanded === true);
+    await page.keyboard.press("ArrowLeft");
+    await sleep(100);
+    ok("  Left closes it", (await ptRow(page, "Node.js"))?.expanded === false);
+    await page.keyboard.press("Delete");
+    await sleep(200);
+    ok("  Delete asks to end it, as in Task Manager", (await ptDialog(page)).includes("End Node.js?"));
+    await page.keyboard.press("Escape");
+    await ptDialogClick(page, "Cancel");
+    await sleep(150);
+    ok("  (and Cancel runs nothing)", (await ptCalls(page, "ports_kill")).length === 0);
+    // Folding a group is remembered.
+    await page.evaluate(() => [...document.querySelectorAll("[data-nav^='s:']")].find((b) => b.innerText.startsWith("Apps"))?.click());
+    await sleep(150);
+    ok("a group folds on a click", !(await ptTitles(page)).includes("Node.js"));
+    const kept = JSON.parse((await page.evaluate(() => localStorage.getItem("gitswitch:ports.collapsed"))) ?? "{}");
+    await page.close();
+    const again = await openPortsPage(browser, server, { storage: { "ports.onlyMine": false, "ports.collapsed": kept } });
+    await again.waitForFunction(() => document.querySelector("[data-nav^='s:']"), { timeout: 4000 }).catch(() => null);
+    ok("  and stays folded next time", kept.app === true && !(await ptTitles(again)).includes("Node.js") && (await ptTitles(again)).includes("webshop-proxy-1"), JSON.stringify(kept));
+    await again.close();
+  }
+  {
+    // Pause holds the list still; Resume reads it at once.
+    const page = await openPortsPage(browser, server, { storage: { "ports.onlyMine": false } });
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Pause")?.click());
+    const before = (await ptCalls(page, "ports_list")).length;
+    await sleep(5600);
+    ok("Pause stops the 5-second updates", (await ptCalls(page, "ports_list")).length === before && (await text(page)).includes("paused"), String((await ptCalls(page, "ports_list")).length - before));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Resume")?.click());
+    await sleep(300);
+    ok("  Resume reads the list at once", (await ptCalls(page, "ports_list")).length === before + 1);
+    await page.close();
+  }
+  {
+    // End task the program ignored: Force end appears, says what it does, and sends force.
     const page = await openPortsPage(browser, server, { killResult: { pid: 725, ended: false, how: "term", group: true, message: "node (pid 725) ignored the stop request for 3 s — Force stop sends SIGKILL." } });
-    await page.waitForFunction(() => document.body.innerText.includes("of 5"), { timeout: 4000 }).catch(() => null);
-    ok("(Stop on the node row)", await page.evaluate(() => {
-      const li = [...document.querySelectorAll('li[role="row"]')].find((l) => l.innerText.includes("node · pid 725"));
-      const b = li && [...li.querySelectorAll("button")].find((x) => x.innerText.trim() === "Stop");
-      if (!b) return false;
-      b.click();
-      return true;
-    }));
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    ok("(End task on the Node.js row)", await ptClick(page, "Node.js", "End task"));
     await sleep(200);
-    await page.evaluate(() => [...document.querySelectorAll(".fixed button")].find((b) => b.innerText.trim() === "Stop")?.click());
-    await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Force stop"), { timeout: 4000 }).catch(() => null);
-    ok("a process that ignored Stop gets a Force stop button", await page.evaluate(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Force stop")));
-    await page.evaluate(() => [...document.querySelectorAll('li[role="row"] button')].find((b) => b.innerText.trim() === "Force stop")?.click());
+    await ptDialogClick(page, "End task");
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-program] button")].some((b) => b.innerText.trim() === "Force end"), { timeout: 4000 }).catch(() => null);
+    ok("a program that ignored End task gets Force end on its row", await ptClick(page, "Node.js", "Force end"));
     await sleep(200);
-    const s = await text(page);
-    ok("  whose confirmation says it ends the process at once", s.includes("SIGKILL"));
-    await page.evaluate(() => [...document.querySelectorAll(".fixed button")].find((b) => b.innerText.trim() === "Force stop")?.click());
+    ok("  whose question says it ends it at once", (await ptDialog(page)).includes("SIGKILL") && (await ptDialog(page)).includes("Force end Node.js?"));
+    await ptDialogClick(page, "Force end");
     await page.waitForFunction(() => window.__CALLS__.filter((c) => c.cmd === "ports_kill").length >= 2, { timeout: 4000 }).catch(() => null);
-    const forced = await page.evaluate(() => window.__CALLS__.filter((c) => c.cmd === "ports_kill").at(-1)?.args ?? null);
+    const forced = (await ptCalls(page, "ports_kill")).at(-1);
     ok("  and sends force", forced?.force === true && forced?.pid === 725, JSON.stringify(forced));
     await page.close();
   }
@@ -6121,10 +6270,53 @@ try {
     // Nothing from my folders: the empty state offers the rest of the machine.
     const page = await openPortsPage(browser, server, { rows: PORT_ROWS.filter((r) => !r.clone), storage: { "ports.onlyMine": true } });
     await page.waitForFunction(() => document.body.innerText.includes("Nothing is listening from your repositories' folders."), { timeout: 4000 }).catch(() => null);
-    ok("with my folders holding nothing, the page says so and offers every port", (await text(page)).includes("Nothing is listening from your repositories' folders."));
-    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Show every port"))?.click());
+    ok("with my folders holding nothing, the page says so and offers every program", (await text(page)).includes("Nothing is listening from your repositories' folders."));
+    await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Show every program"))?.click());
     await sleep(200);
-    ok("  and that link shows them", (await text(page)).includes("mongod"));
+    ok("  and that link shows them", (await ptTitles(page)).includes("MongoDB database"));
+    await page.close();
+  }
+  {
+    // Windows: services by their names, Windows' own parts folded, and the administrator's command.
+    const page = await openPortsPage(browser, server, { os: "windows", rows: WIN_PORT_ROWS, notes: ["Folders are not readable on Windows, so rows cannot be attributed to a repository yet."] });
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    let s = await text(page);
+    const heads = await ptGroups(page);
+    ok("on Windows: the PC, its apps, its services, and Windows itself folded", s.includes("5 programs are using 6 ports on this PC · you can end 1") && heads.map((h) => h.t.split(" (")[0]).join(" | ") === "Apps | Services | Windows" && heads.at(-1)?.open === false, JSON.stringify(heads));
+    ok("  no 'Only my repositories' switch when nothing can be tied to a repository", !(await page.evaluate(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Only my repositories"))));
+    ok("  an app by its description, a service by its name", (await ptTitles(page)).join(" | ") === "Visual Studio Code | Apache | Challenge", JSON.stringify(await ptTitles(page)));
+    ok("  Apache's two ports on one row, memory shown, CPU unknown", (await ptRow(page, "Apache"))?.text.includes("80") && (await ptRow(page, "Apache"))?.text.includes("443") && (await ptRow(page, "Apache"))?.text.includes("11 MB") && (await ptRow(page, "Apache"))?.text.includes("—"), (await ptRow(page, "Apache"))?.text);
+    await ptOpen(page, "Apache");
+    await sleep(200);
+    s = await text(page);
+    ok("  opened: its service, publisher and program file, and net stop to run as administrator", s.includes("Apache (Apache2.4)") && s.includes("Apache Software Foundation") && s.includes("C:\\Apache24\\bin\\httpd.exe") && s.includes('net stop "Apache2.4"') && s.includes("Run as administrator") && s.includes("starts again when Windows restarts"), s.slice(s.toLowerCase().indexOf("about"), s.toLowerCase().indexOf("about") + 500));
+    await page.evaluate(() => [...document.querySelectorAll("[data-nav^='s:']")].find((b) => b.innerText.startsWith("Windows"))?.click());
+    await sleep(150);
+    ok("  Windows' group opened: a service host named by its service, the kernel named too", (await ptTitles(page)).includes("Service host: DNS Client") && (await ptTitles(page)).includes("Windows (kernel)"), JSON.stringify(await ptTitles(page)));
+    await ptOpen(page, "Service host: DNS Client");
+    await sleep(150);
+    s = await text(page);
+    ok("  a part of Windows says why it is left alone, and offers no command", s.includes("It belongs to Windows; ending it could make the system unstable.") && !s.includes("net stop \"Dnscache\""));
+    await page.close();
+  }
+  {
+    // Linux without root: a port whose program the system won't name.
+    const page = await openPortsPage(browser, server, { os: "linux", rows: LINUX_PORT_ROWS, notes: [] });
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    ok("on Linux, a port with no program to name says what it usually is", (await ptTitles(page)).includes("Unknown program") && (await ptRow(page, "Unknown program"))?.text.includes("Hidden"), JSON.stringify(await ptTitles(page)));
+    await ptOpen(page, "Unknown program");
+    await sleep(150);
+    const s = await text(page);
+    ok("  opened: usually PostgreSQL, and the command that finds who holds it", s.includes("Port 5432 is usually PostgreSQL.") && s.includes("To see which program it is, run this in Terminal:") && s.includes("sudo ss -tulpn 'sport = :5432'"));
+    ok("  a busy dev server's CPU in whole percent", (await ptRow(page, "Node.js"))?.text.includes("12%"));
+    await page.close();
+  }
+  {
+    // A narrow window: names keep their ports under them; nothing runs off the side.
+    const page = await openPortsPage(browser, server, { width: 700, storage: { "ports.onlyMine": false } });
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    const over = await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollWidth - m.clientWidth; });
+    ok("at 700 px nothing runs off the side, and each name keeps its ports under it", over <= 0 && (await ptRow(page, "Node.js"))?.text.includes("18789, 18791"), String(over));
     await page.close();
   }
   {
@@ -6251,10 +6443,10 @@ try {
   }
   {
     const page = await openPortsPage(browser, server, { query: "?clone=%2FUsers%2Fme%2FDocuments%2FAcme%2Fgitswitch", storage: { "ports.onlyMine": false } });
-    await page.waitForFunction(() => document.body.innerText.includes("1 of 5"), { timeout: 4000 }).catch(() => null);
-    const value = await page.evaluate(() => document.querySelector('[aria-label="Filter ports"]')?.value ?? "");
-    const s = await text(page);
-    ok("the Ports page opened from the line filters by the folder", value === "/Users/me/Documents/Acme/gitswitch" && s.includes("1 of 5") && s.includes("node · pid 725"), `${value} / ${s.slice(Math.max(0, s.indexOf("of 5") - 4), s.indexOf("of 5") + 4)}`);
+    await page.waitForFunction(() => document.querySelector("[data-program]"), { timeout: 4000 }).catch(() => null);
+    const value = await page.evaluate(() => document.querySelector('[aria-label="Search ports"]')?.value ?? "");
+    const titles = await page.evaluate(() => [...document.querySelectorAll("[data-program]")].map((r) => r.innerText.split("\n")[0].trim()));
+    ok("the Ports page opened from the line searches for the folder", value === "/Users/me/Documents/Acme/gitswitch" && JSON.stringify(titles) === JSON.stringify(["Node.js"]) && (await text(page)).includes("1 of 6 programs"), `${value} / ${JSON.stringify(titles)}`);
     ok("  and leaves the address clean", (await page.evaluate(() => location.search)) === "");
     await page.close();
   }
