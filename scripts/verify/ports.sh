@@ -22,9 +22,15 @@ git init -q "$SB/proj/work"; ( cd "$SB/proj/work" && git commit -q --allow-empty
 # A server with a child process: stopping the server must take the child
 # with it (the whole process group), and the port must be freed.
 cat > "$SB/server.py" <<'PYSRV'
-import http.server, socketserver, subprocess, sys, os, signal
+import http.server, socketserver, subprocess, sys, os, signal, threading
 if len(sys.argv) > 1 and sys.argv[1] == "ignore":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if len(sys.argv) > 1 and sys.argv[1] == "busy":
+    # A core kept busy: what a task manager's CPU column must show.
+    def spin():
+        while True:
+            pass
+    threading.Thread(target=spin, daemon=True).start()
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"])
 socketserver.TCPServer.allow_reuse_address = True
 srv = socketserver.TCPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
@@ -121,6 +127,24 @@ sleep 1
 ok "  the server is gone" "$(alive "$PID" && echo alive || echo gone)" "gone"
 alive "$CHILD" && kill "$CHILD" 2>/dev/null
 fi
+
+section "What a task manager shows: the group, memory, CPU"
+read -r BPORT BPID BCHILD < <(start_server "busy")
+ok "(a server keeping a core busy)" "$([ -n "${BPID:-}" ] && alive "$BPID" && echo started || echo "NOT STARTED: $(cat "$SB/server.out")")" "started"
+# Two listings in one process, as the page makes them 5 s apart: CPU use is the time between them.
+L2=$(probe ports_list_twice "$SB/proj/work" 1500)
+BROW=$(printf '%s' "$L2" | "$PY" -c 'import sys,json;rows=json.load(sys.stdin)["rows"];r=[x for x in rows if x["pid"]==int(sys.argv[1])];print(json.dumps(r[0]) if r else "{}")' "$BPID")
+ok "a program the person can end is in the Apps group" "$(printf '%s' "$BROW" | jqf kind):$(printf '%s' "$BROW" | jqf killable)" "app:True"
+ok "  its memory is read" "$(printf '%s' "$BROW" | "$PY" -c 'import sys,json;m=json.load(sys.stdin).get("memory");print("read" if isinstance(m,int) and m>1000000 else "NOT READ: %r" % (m,))')" "read"
+ok "  and its CPU since the listing before shows the busy core" "$(printf '%s' "$BROW" | "$PY" -c 'import sys,json;c=json.load(sys.stdin).get("cpu");print("busy" if isinstance(c,(int,float)) and c>0.5 else "NOT SEEN: %r" % (c,))')" "busy"
+ok "  with no administrator's command — it is the person's own" "$(printf '%s' "$BROW" | jqf admin_hint)" "None"
+ok "every row has a group" "$(printf '%s' "$L2" | "$PY" -c 'import sys,json;rows=json.load(sys.stdin)["rows"];bad=[r["key"] for r in rows if r.get("kind") not in ("app","container","service","system","gitswitch","unknown")];print("all" if not bad else "MISSING: %s" % bad[:5])')" "all"
+ok "  and what the system says about one is never a sentence of 'access denied' for a program the person runs" "$(printf '%s' "$L2" | "$PY" -c 'import sys,json;rows=json.load(sys.stdin)["rows"];bad=[r["key"] for r in rows if r.get("kind")=="app" and r.get("why_not")];print("none" if not bad else bad[:5])')" "none"
+BNAME=$(printf '%s' "$BROW" | jqf name)
+pinvoke ports_kill "{\"pid\":$BPID,\"force\":true,\"name\":\"$BNAME\"}" >/dev/null
+sleep 1
+ok "  (the busy server is ended)" "$(alive "$BPID" && echo alive || echo gone)" "gone"
+alive "$BCHILD" && { [ "$IS_WIN" = 1 ] && taskkill //PID "$BCHILD" //F >/dev/null 2>&1 || kill "$BCHILD" 2>/dev/null; }
 
 section "A port published by Docker is a container, stopped through Docker"
 DOCKER_UP=0
