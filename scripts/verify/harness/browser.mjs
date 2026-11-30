@@ -17,6 +17,8 @@ const CHROME =
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   ].find((p) => fs.existsSync(p));
 
 const TYPES = {
@@ -29,14 +31,15 @@ const TYPES = {
 };
 
 /** Serve dist/ on a free port with an SPA fallback. */
-export function serve() {
+/** `opts.headers`: added to every response (the sweep serves the app's own CSP). */
+export function serve(opts = {}) {
   const server = http.createServer((req, res) => {
     const url = req.url.split("?")[0];
     let file = path.join(DIST, url === "/" ? "index.html" : url);
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       file = path.join(DIST, "index.html");
     }
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "text/plain" });
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "text/plain", ...(opts.headers ?? {}) });
     res.end(fs.readFileSync(file));
   });
   return new Promise((resolve) => {
@@ -67,7 +70,8 @@ export function tally() {
       } else {
         fail++;
         failures.push(label);
-        console.log(`  \x1b[31mFAIL\x1b[0m ${label}${detail ? `\n       ${detail}` : ""}`);
+        // Every line of the detail indented, so all.sh keeps it with the FAIL line.
+        console.log(`  \x1b[31mFAIL\x1b[0m ${label}${detail ? `\n       ${String(detail).replace(/\n/g, "\n       ")}` : ""}`);
       }
     },
     section(t) {

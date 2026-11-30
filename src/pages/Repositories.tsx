@@ -3,13 +3,13 @@ import { useNavigate } from "react-router-dom";
 import {
   BookMarked,
   Loader2,
-  RefreshCw,
   Search,
   Lock,
   Globe,
   Download,
   FolderOpen,
-  Copy,
+  Building2,
+  User,
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
@@ -23,18 +23,63 @@ import { Select } from "../components/Select";
 import { Checkbox } from "../components/Checkbox";
 import { GitHubIcon } from "../components/GitHubIcon";
 import { useToast } from "../components/Toast";
-import { usePersistedState } from "../lib/persist";
+import { handOff, usePersistedState } from "../lib/persist";
 import { useRefreshOnFocus } from "../lib/focus";
 import type { Profile } from "../types/profile";
 import * as api from "../lib/api";
+import { RefreshButton } from "../components/RefreshButton";
+import { CopyLinkMenu } from "../components/repos/CopyLinkMenu";
+import { RepoActionsMenu } from "../components/repos/RepoActionsMenu";
+import { changesSince, onRepoChange, sameRepo, type RepoChange } from "../lib/repoChanges";
 
 const PAGE_SIZE = 25;
 
 // Listings survive navigating away and back within a session; Refresh re-fetches.
 const listingCache = new Map<string, { listing: api.RepoListing; fetchedAt: number }>();
+
+/**
+ * A listing as it is after a change made here: the row made private or
+ * public, or gone. A repository created here is left to Refresh: the listing
+ * has no row for it to change.
+ */
+function withChange(listing: api.RepoListing, change: RepoChange): api.RepoListing {
+  if (change.kind === "created") return listing;
+  if (!listing.repos.some((r) => sameRepo(r.full_name, change.fullName))) return listing;
+  return {
+    ...listing,
+    repos:
+      change.kind === "deleted"
+        ? listing.repos.filter((r) => !sameRepo(r.full_name, change.fullName))
+        : listing.repos.map((r) => (sameRepo(r.full_name, change.fullName) ? { ...r, private: change.private } : r)),
+  };
+}
+
+/** A listing asked for at `since`, with what was changed here since then. */
+const withChangesSince = (listing: api.RepoListing, since: number) => changesSince(since).reduce(withChange, listing);
+
+// A repository made private or public, or deleted, from anywhere in the app:
+// the listings kept for later visits say so too, and so do the pages of a
+// listing still arriving (a visit that joins that load is painted with them).
+onRepoChange((change) => {
+  for (const [key, entry] of listingCache) {
+    const listing = withChange(entry.listing, change);
+    if (listing !== entry.listing) listingCache.set(key, { ...entry, listing });
+  }
+  for (const e of inflight.values()) if (e.partial) e.partial = { ...e.partial, listing: withChange(e.partial.listing, change) };
+});
 // A listing can take a while for big accounts — never ask GitHub twice at once
 // for the same account (double mounts, quick account flips back and forth).
-const inflight = new Map<string, Promise<api.RepoListing>>();
+// A visit that joins a load already running is painted too: it gets what has
+// arrived so far at once, then every page as it lands. Without that, leaving
+// the page and coming back while the rest was still loading showed the
+// spinner until the very last page — the first repositories were in hand
+// all along.
+interface InflightLoad {
+  promise: Promise<api.RepoListing>;
+  partial: { listing: api.RepoListing; more: boolean } | null;
+  listeners: Set<(listing: api.RepoListing, moreComing: boolean) => void>;
+}
+const inflight = new Map<string, InflightLoad>();
 
 // The local scan is cheap but not free (it walks the profile folders), and
 // several things ask for it at once — mount, account change, window focus.
@@ -89,12 +134,26 @@ function fetchListing(
   onPartial: (listing: api.RepoListing, moreComing: boolean) => void
 ): Promise<api.RepoListing> {
   const running = inflight.get(key);
-  if (running && !force) return running;
-  const p = loadProgressively(key, onPartial).finally(() => {
-    if (inflight.get(key) === p) inflight.delete(key);
-  });
-  inflight.set(key, p);
-  return p;
+  if (running && !force) {
+    running.listeners.add(onPartial);
+    if (running.partial) onPartial(running.partial.listing, running.partial.more);
+    return running.promise;
+  }
+  const entry: InflightLoad = { promise: Promise.resolve() as unknown as Promise<api.RepoListing>, partial: null, listeners: new Set([onPartial]) };
+  // A row changed here while the rest was still arriving: the pages that land
+  // later were asked for before the change, so they get it applied.
+  const startedAt = Date.now();
+  entry.promise = loadProgressively(key, (arrived, more) => {
+    const listing = withChangesSince(arrived, startedAt);
+    entry.partial = { listing, more };
+    for (const paint of entry.listeners) paint(listing, more);
+  })
+    .then((listing) => withChangesSince(listing, startedAt))
+    .finally(() => {
+      if (inflight.get(key) === entry) inflight.delete(key);
+    });
+  inflight.set(key, entry);
+  return entry.promise;
 }
 
 function timeAgo(iso: string | null): string {
@@ -151,13 +210,23 @@ export function Repositories() {
   /** Fresh local answers win over whatever the listing said when it was fetched. */
   const localPathOf = (r: api.RemoteRepo) =>
     local ? local.clones[r.full_name.toLowerCase()] ?? null : r.local_path;
+  /** The folder a clone of this repository is still being written into. */
+  const cloningPathOf = (r: api.RemoteRepo) => local?.cloning?.[r.full_name.toLowerCase()] ?? null;
+  /** Every local copy of this repository — two or more when it is cloned twice. */
+  const copiesOf = (r: api.RemoteRepo) => local?.copies?.[r.full_name.toLowerCase()] ?? [];
+  // While a clone runs, the list is read again until it is done.
+  const anyCloning = Object.keys(local?.cloning ?? {}).length > 0;
+  useEffect(() => {
+    if (!anyCloning) return;
+    const id = window.setInterval(refreshLocal, 5000);
+    return () => window.clearInterval(id);
+  }, [anyCloning, refreshLocal]);
   const cloneUrlOf = (r: api.RemoteRepo) => {
     const orgUser = local?.org_ssh_users[r.owner.toLowerCase()];
     return orgUser ? `${orgUser}@github.com:${r.owner}/${r.name}.git` : r.clone_url;
   };
 
-  useEffect(() => {
-    api.getProfiles().then(setProfiles).catch(() => setProfiles([]));
+  function reloadAccounts() {
     api.repoAccounts()
       .then((a) => {
         setAccounts(a);
@@ -165,6 +234,10 @@ export function Repositories() {
         setAccount((prev) => (a.some((x) => x.key === prev) ? prev : a[0]?.key ?? ""));
       })
       .catch(() => setAccounts([]));
+  }
+  useEffect(() => {
+    api.getProfiles().then(setProfiles).catch(() => setProfiles([]));
+    reloadAccounts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -172,6 +245,10 @@ export function Repositories() {
     if (!key) return;
     const cached = listingCache.get(key);
     if (cached && !force) {
+      // Taking the cached answer is a load too: a slower fetch for another
+      // account that is still in flight must not paint over it when it lands.
+      ++loadSeq.current;
+      setLoading(false);
       listingKey.current = key;
       setListing(cached.listing);
       setFetchedAt(cached.fetchedAt);
@@ -219,6 +296,9 @@ export function Repositories() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account]);
 
+  // A repository made private or public, or deleted, from a row's menu: its row says so at once.
+  useEffect(() => onRepoChange((change) => setListing((l) => (l ? withChange(l, change) : l))), []);
+
   // Any filter change starts from the first page.
   useEffect(() => setPage(0), [account, search, owner, visibility, hideArchived, hideForks, notClonedOnly, sort]);
 
@@ -231,21 +311,42 @@ export function Repositories() {
     if (listing && owner && !owners.includes(owner)) setOwner("");
   }, [listing, owner, owners, setOwner]);
 
-  const filtered = useMemo(() => {
+  // Every filter but the organization: the chips count these.
+  const baseRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows = (listing?.repos ?? []).filter(
+    return (listing?.repos ?? []).filter(
       (r) =>
         (!q || r.full_name.toLowerCase().includes(q) || (r.description ?? "").toLowerCase().includes(q)) &&
-        (!owner || r.owner === owner) &&
         (visibility === "all" || (visibility === "private") === r.private) &&
         (!hideArchived || !r.archived) &&
         (!hideForks || !r.fork) &&
         (!notClonedOnly || !localPathOf(r))
     );
+  }, [listing, local, search, visibility, hideArchived, hideForks, notClonedOnly]);
+
+  const filtered = useMemo(() => {
+    const rows = baseRows.filter((r) => !owner || r.owner === owner);
     if (sort === "name") rows.sort((a, b) => a.full_name.localeCompare(b.full_name));
     else rows.sort((a, b) => (b.pushed_at ?? "").localeCompare(a.pushed_at ?? ""));
     return rows;
-  }, [listing, local, search, owner, visibility, hideArchived, hideForks, notClonedOnly, sort]);
+  }, [baseRows, owner, sort]);
+
+  // Every owner in the listing as a chip: the account itself first, then its
+  // organizations, then the people whose repositories it works on. A chip's
+  // count follows the other filters, so it says what clicking it shows.
+  const ownerChips = useMemo(() => {
+    const me = (listing?.login ?? "").toLowerCase();
+    const chips = new Map<string, { owner: string; count: number; org: boolean; you: boolean }>();
+    for (const r of listing?.repos ?? []) {
+      if (!chips.has(r.owner)) chips.set(r.owner, { owner: r.owner, count: 0, org: r.owner_is_org, you: r.owner.toLowerCase() === me });
+    }
+    for (const r of baseRows) {
+      const c = chips.get(r.owner);
+      if (c) c.count++;
+    }
+    const rank = (c: { org: boolean; you: boolean }) => (c.you ? 0 : c.org ? 1 : 2);
+    return [...chips.values()].sort((a, b) => rank(a) - rank(b) || a.owner.localeCompare(b.owner));
+  }, [listing, baseRows]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -280,23 +381,8 @@ export function Repositories() {
       refreshLocal();
       return;
     }
-    try {
-      localStorage.setItem("gitswitch:history.repo", JSON.stringify(path));
-      localStorage.setItem("gitswitch:history.account", JSON.stringify(""));
-      localStorage.setItem("gitswitch:history.rev", JSON.stringify("--all"));
-    } catch {
-      /* storage unavailable — History will simply open on its default repo */
-    }
-    navigate("/history");
-  }
-
-  async function copyLink(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("SSH link copied");
-    } catch {
-      setError(`Couldn't copy — the link is ${url}`);
-    }
+    handOff("history", path);
+    navigate("/repo/history");
   }
 
   const noAccounts = accounts !== null && accounts.length === 0;
@@ -311,8 +397,8 @@ export function Repositories() {
             Everything your GitHub accounts can reach — clone any of them as the right account.
           </p>
         </div>
-        {!noAccounts && (
-          <div className="flex items-center gap-2 flex-wrap min-w-0">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          {!noAccounts && (
             <div className="w-64 max-w-full">
               <Select
                 value={account}
@@ -322,17 +408,19 @@ export function Repositories() {
                 options={(accounts ?? []).map((a) => ({ value: a.key, label: a.label }))}
               />
             </div>
-            <Button
-              variant="secondary"
-              onClick={() => load(account, true)}
-              disabled={!account || loading}
-              className="min-w-[8rem]" // fits "Loading…" (≈120px) so the swap doesn't shift the picker
-            >
-              <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-              {loading ? "Loading…" : "Refresh"}
-            </Button>
-          </div>
-        )}
+          )}
+          <RefreshButton
+            onClick={() => {
+              // Everything a fresh visit reads, again.
+              api.getProfiles().then(setProfiles).catch(() => setProfiles([]));
+              refreshLocal();
+              reloadAccounts();
+              if (account) load(account, true);
+            }}
+            busy={loading}
+            title="Re-check the signed-in accounts, re-read the local clones, and list the repositories again"
+          />
+        </div>
       </div>
 
       {noAccounts && (
@@ -340,8 +428,9 @@ export function Repositories() {
           <BookMarked size={32} className="mx-auto text-zinc-600 mb-3" />
           <h3 className="text-lg font-medium text-zinc-300">No GitHub accounts signed in</h3>
           <p className="text-sm text-zinc-500 mt-1 max-w-md mx-auto">
-            Sign in with the GitHub CLI (<span className="font-mono">gh auth login</span>) or on the
-            GitHub Auth page, and your repositories will show up here.
+            Sign in on the GitHub Auth page — with GitHub itself, or the GitHub CLI's{" "}
+            <span className="font-mono">gh auth login</span> — then Refresh, and the repositories each account
+            can reach show up here.
           </p>
           <Button className="mt-4" variant="secondary" onClick={() => navigate("/github")}>
             <GitHubIcon size={16} />
@@ -396,13 +485,6 @@ export function Repositories() {
                 </button>
               )}
             </div>
-            <div className="w-full lg:w-52">
-              <Select
-                value={owner}
-                onChange={setOwner}
-                options={[{ value: "", label: "All owners" }, ...owners.map((o) => ({ value: o, label: o }))]}
-              />
-            </div>
             <div className="w-full lg:w-44">
               <Select
                 value={sort}
@@ -441,6 +523,29 @@ export function Repositories() {
               </label>
             ))}
           </div>
+
+          {ownerChips.length > 1 && (
+            <div className="flex items-center gap-1.5 flex-wrap mt-3" role="group" aria-label="Organization">
+              <span className="text-xs text-zinc-500 mr-1">Organization</span>
+              {[{ owner: "", count: baseRows.length, org: false, you: false }, ...ownerChips].map((c) => (
+                <button
+                  key={c.owner || "(all)"}
+                  type="button"
+                  aria-pressed={owner === c.owner}
+                  onClick={() => setOwner(c.owner)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer ${
+                    owner === c.owner
+                      ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                      : "border-zinc-700/70 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
+                  }`}
+                >
+                  {c.owner === "" ? null : c.org ? <Building2 size={12} /> : <User size={12} />}
+                  {c.owner === "" ? "All" : c.you ? `${c.owner} (you)` : c.owner}
+                  <span className="text-zinc-500">{c.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-3 flex-wrap mt-4 mb-2 text-xs text-zinc-500">
             <span>
@@ -491,9 +596,10 @@ export function Repositories() {
             {visible.map((r) => {
               const suggestion = profileName(suggestionFor(r));
               const localPath = localPathOf(r);
+              const cloningPath = localPath ? null : cloningPathOf(r);
               return (
-                <div key={r.full_name} className="flex items-start gap-3 py-3 min-w-0">
-                  <span className="mt-0.5 shrink-0 text-zinc-500" title={r.private ? "Private" : "Public"}>
+                <div key={r.full_name} className="flex items-start gap-3 py-3 min-w-0" data-repo-row={r.full_name}>
+                  <span className="mt-0.5 shrink-0 text-zinc-500" role="img" title={r.private ? "Private" : "Public"} aria-label={r.private ? "Private" : "Public"} data-visibility={r.private ? "private" : "public"}>
                     {r.private ? <Lock size={15} /> : <Globe size={15} />}
                   </span>
                   <div className="min-w-0 flex-1">
@@ -515,8 +621,13 @@ export function Repositories() {
                       {timeAgo(r.pushed_at)}
                       {r.default_branch && <> · {r.default_branch}</>}
                       {localPath ? (
-                        <span className="text-emerald-400/80" title={localPath}>
-                          {" "}· cloned at {shortPath(localPath)}
+                        <span className="text-emerald-400/80" title={copiesOf(r).length > 1 ? copiesOf(r).join("\n") : localPath}>
+                          {" "}· cloned {copiesOf(r).length > 1 ? `×${copiesOf(r).length} · ` : "at "}
+                          {shortPath(localPath)}
+                        </span>
+                      ) : cloningPath ? (
+                        <span className="text-sky-300/80" title={cloningPath}>
+                          {" "}· cloning into {shortPath(cloningPath)}…
                         </span>
                       ) : (
                         suggestion && <> · clones as {suggestion}</>
@@ -524,18 +635,17 @@ export function Repositories() {
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => copyLink(cloneUrlOf(r))}
-                      title={`Copy ${cloneUrlOf(r)}`}
-                      className="p-2 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
-                      aria-label="Copy SSH link"
-                    >
-                      <Copy size={14} />
-                    </button>
+                    <CopyLinkMenu fullName={r.full_name} sshUrl={cloneUrlOf(r)} />
+                    {listing && <RepoActionsMenu repo={r} account={listing.account} login={listing.login} localPath={localPath} />}
                     {localPath ? (
                       <Button size="sm" variant="secondary" onClick={() => openInHistory(localPath)}>
                         <FolderOpen size={14} />
                         Open
+                      </Button>
+                    ) : cloningPath ? (
+                      <Button size="sm" variant="secondary" onClick={() => navigate("/sparse")} title="The Clone page shows its progress">
+                        <Loader2 size={14} className="animate-spin" />
+                        Cloning…
                       </Button>
                     ) : (
                       <Button size="sm" onClick={() => cloneRepo(r)}>

@@ -87,6 +87,8 @@ function probeInvoke(cmd, args) {
         ...process.env,
         HOME: ENV.home,
         GIT_CONFIG_NOSYSTEM: "1",
+        // Never the real keychain: the debug build keeps tokens here instead.
+        GITSWITCH_TOKEN_DIR: `${ENV.home}/tokens`,
         PROBE_OP: "invoke",
         PROBE_CMD: cmd,
         PROBE_JSON: JSON.stringify(args ?? {}),
@@ -127,17 +129,33 @@ function serialised(fn) {
 /** Everything the page asks for. Two shims (see the header); the rest is the real backend. */
 async function onInvoke(cmd, args) {
   if (cmd === "history_list_repos") return { ok: true, value: [REPO_REF] };
+  // Who would push depends on this machine's keys and on github.com answering;
+  // the sandbox remote is a local path anyway, which is what the real backend says.
+  if (cmd === "changes_push_identity") {
+    return { ok: true, value: { remote: "origin", url: WORK, via: "local", login: null, key_path: null, host: null, account: null, expected_login: null, detail: "The remote is a local path; no account is involved." } };
+  }
   if (cmd === "get_profiles") {
     const r = await serialised(() => probeInvoke(cmd, args));
     return r.ok ? r : { ok: true, value: [] };
   }
-  return serialised(() => probeInvoke(cmd, args));
+  const r = await serialised(() => probeInvoke(cmd, args));
+  // A command the probe does not forward comes back as an ordinary error and
+  // the page shows its fallback — which would pass every assertion about the
+  // fallback. Name it instead.
+  if (r && r.ok === false && /unknown command/.test(String(r.error))) {
+    ok(`the probe forwards ${cmd} (src-tauri/src/probe.rs)`, false, r.error);
+  }
+  return r;
 }
 
 // ---------------------------------------------------------------------------
 // ONE http server: dist/ with an SPA fallback, plus POST /invoke.
 // ---------------------------------------------------------------------------
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+// Answers by request id. The page sends a request again when the network
+// dropped it (Chrome's ERR_NETWORK_CHANGED, when this PC's network moves); the
+// second copy gets the first one's answer, so a git command never runs twice.
+const answered = new Map();
 function serveLive() {
   const server = http.createServer((req, res) => {
     if (req.method === "POST" && req.url === "/invoke") {
@@ -146,8 +164,16 @@ function serveLive() {
       req.on("end", async () => {
         let reply;
         try {
-          const { cmd, args } = JSON.parse(body);
-          reply = await onInvoke(cmd, args ?? {});
+          const { cmd, args, id } = JSON.parse(body);
+          let run = id ? answered.get(id) : undefined;
+          if (!run) {
+            run = onInvoke(cmd, args ?? {});
+            if (id) {
+              answered.set(id, run);
+              setTimeout(() => answered.delete(id), 10 * 60 * 1000).unref();
+            }
+          }
+          reply = await run;
         } catch (e) {
           reply = { ok: false, error: `harness: ${e}` };
         }
@@ -197,6 +223,31 @@ async function waitGone(page, needle, timeout = WAIT) {
   } catch {
     return false;
   }
+}
+/**
+ * The page reports `file` resolved: its "1 file(s) resolved." result, or,
+ * since a later refresh may replace that result, the state it leaves (git has
+ * nothing unmerged and the page no longer lists the conflict).
+ */
+async function resolvedShown(file, timeout = WAIT) {
+  return waitUntilAsync(async () => {
+    const s = (await text(page)).replace(/\s+/g, " ");
+    if (s.includes("1 file(s) resolved.")) return true;
+    return git(WORK, "diff", "--name-only", "--diff-filter=U") === "" && !(s.includes(file) && s.includes("both modified"));
+  }, timeout);
+}
+/** Poll an asynchronous predicate until true or the timeout. */
+async function waitUntilAsync(fn, timeout = WAIT) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    try {
+      if (await fn()) return true;
+    } catch {
+      // keep polling
+    }
+    await sleep(150);
+  }
+  return false;
 }
 /** Poll a synchronous predicate (usually a git fact) until true or the timeout. */
 async function waitUntil(fn, timeout = WAIT) {
@@ -252,6 +303,10 @@ async function clickWhenEnabled(page, label, timeout = WAIT) {
   }
   return click(page, label);
 }
+/** `clickWhenEnabled`, or an error naming the button: what follows needs the click. */
+async function mustClick(label) {
+  if (!(await clickWhenEnabled(page, label))) throw new Error(`${label} never became enabled: ` + (await text(page)).slice(0, 300));
+}
 /** Click a button inside the first <li> whose text mentions `rowText` and that has the button. */
 async function clickInRow(page, rowText, pick) {
   return page.evaluate(
@@ -263,7 +318,9 @@ async function clickInRow(page, rowText, pick) {
           pick.title !== undefined
             ? buttons.find((x) => x.title === pick.title || x.title.startsWith(pick.title))
             : pick.text !== undefined
-              ? buttons.find((x) => x.innerText.trim() === pick.text)
+              ? // The label exactly, else with a count after it: "Pull inside" is
+                // "Pull inside (1)" once the page knows the submodule is behind.
+                buttons.find((x) => x.innerText.trim() === pick.text) ?? buttons.find((x) => x.innerText.trim().startsWith(`${pick.text} (`))
               : buttons[pick.index];
         if (b) {
           b.click();
@@ -275,6 +332,15 @@ async function clickInRow(page, rowText, pick) {
     rowText,
     pick
   );
+}
+/** Like clickInRow, but waits for the row and its button to appear (a card that re-reads after a scope change). */
+async function clickInRowWhen(page, rowText, pick, timeout = WAIT) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await clickInRow(page, rowText, pick)) return true;
+    await sleep(150);
+  }
+  return false;
 }
 /** The open dialog titled `title` (Modal renders an <h2>), or null. */
 const modalPanel = (title) => {
@@ -292,7 +358,7 @@ async function clickInDialogRow(page, title, rowText, pick, timeout = WAIT) {
     if (!panel) return false;
     // Prefer the row that NAMES rowText exactly (a leaf element whose text is
     // just that), then fall back to a substring match: a branch such as
-    // "gitswitch-before-sync-…" whose row mentions "main" must not be picked
+    // "gitswitch-before-update-…" whose row mentions "main" must not be picked
     // for "main".
     const all = [...panel.querySelectorAll("li")];
     const exact = all.filter((r) => [...r.querySelectorAll("*")].some((el) => el.children.length === 0 && el.innerText.trim() === rowText));
@@ -385,38 +451,74 @@ await page.evaluateOnNewDocument((repo) => {
   // The remembered repository, as the app would have persisted it.
   localStorage.setItem("gitswitch:changes.repo", JSON.stringify(repo));
   localStorage.setItem("gitswitch:history.repo", JSON.stringify(repo));
+  localStorage.setItem("gitswitch:repo.path", JSON.stringify(repo));
   window.__TAURI_INTERNALS__ = {
     invoke: (cmd, args) => {
       window.__CALLS__.push({ cmd, args });
       if (cmd.startsWith("plugin:")) return Promise.resolve(null); // Tauri runtime, not a backend command
-      return fetch("/invoke", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cmd, args: args ?? {} }),
-      })
-        .then((r) => r.json())
-        .then((j) => (j.ok ? j.value : Promise.reject(new Error(j.error))));
+      // One id per call: sent again after a network error, it is answered from
+      // the first run (see `answered` in the harness), never run twice.
+      const id = `${Date.now()}-${(window.__INVOKE_SEQ__ = (window.__INVOKE_SEQ__ || 0) + 1)}`;
+      const once = () =>
+        fetch("/invoke", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cmd, args: args ?? {}, id }),
+        }).then((r) => r.json());
+      const send = (tries) =>
+        once().catch((e) => (tries > 0 ? new Promise((r) => setTimeout(r, 400)).then(() => send(tries - 1)) : Promise.reject(e)));
+      return send(8).then((j) => (j.ok ? j.value : Promise.reject(new Error(j.error))));
     },
   };
 }, WORK);
 
+/** page.goto, again when this PC's network moved under it (ERR_NETWORK_CHANGED). */
+async function gotoSteady(url) {
+  for (let i = 0; ; i++) {
+    try {
+      return await page.goto(url, { waitUntil: "networkidle0", timeout: WAIT });
+    } catch (e) {
+      if (i >= 3 || !/ERR_NETWORK_CHANGED|ERR_NETWORK_IO_SUSPENDED|ERR_INTERNET_DISCONNECTED/.test(String(e))) throw e;
+      await sleep(1000);
+    }
+  }
+}
 async function openChanges() {
-  await page.goto(`${server.url}/changes`, { waitUntil: "networkidle0", timeout: WAIT });
+  await gotoSteady(`${server.url}/repo/changes`);
   if (!(await waitText(page, "Committing as"))) throw new Error("the Changes page never showed the repository: " + (await text(page)).slice(0, 400));
 }
 async function openHistory() {
-  await page.goto(`${server.url}/history`, { waitUntil: "networkidle0", timeout: WAIT });
+  await gotoSteady(`${server.url}/repo/history`);
   await page.waitForFunction(() => /showing \d/.test(document.body.innerText), { timeout: WAIT });
 }
 /** "Go to commit" → the detail panel for `hash`. */
 async function openPanel(hash) {
   await typeInto(page, 'input[aria-label="Go to commit"]', hash);
-  await click(page, "Go");
+  await mustClick("Go");
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Copy hash"), { timeout: WAIT });
+}
+/**
+ * Open the Branches dialog. The page disables Branches while it re-reads the
+ * repository (after navigating, after an action), and a click on a disabled
+ * button does nothing: once that cost a whole run, when scenario c's dialog
+ * never opened and every later scenario started on the wrong branch. So it is
+ * clicked once it is enabled, and again if the dialog's title has not appeared
+ * a moment later (never while the dialog is open: a click there would land on
+ * its backdrop).
+ */
+async function openBranchesDialog() {
+  const isOpen = () => page.evaluate((src) => !!eval(src)("Branches"), modalPanel.toString());
+  const end = Date.now() + WAIT;
+  while (Date.now() < end) {
+    if (await isOpen()) return;
+    await clickWhenEnabled(page, "Branches", Math.max(1000, end - Date.now()));
+    if (await waitUntilAsync(isOpen, 3000)) return;
+  }
+  throw new Error("the Branches dialog never opened: " + (await text(page)).slice(0, 300));
 }
 /** Open the Branches dialog and wait until it lists the branch `rowNeedle`. */
 async function openBranches(rowNeedle) {
-  await click(page, "Branches");
+  await openBranchesDialog();
   await page.waitForFunction(
     (n, modalPanelSrc) => {
       const panel = eval(modalPanelSrc)("Branches");
@@ -489,7 +591,7 @@ try {
   await scenario("d. Undo last commit takes the commit apart", async () => {
     await openChanges();
     write(`${WORK}/d.txt`, "d\n");
-    await click(page, "Refresh");
+    await mustClick("Refresh");
     ok("a new file appears under Untracked after Refresh", await waitListed(page, "Untracked", "d.txt"));
     ok("Stage on its row", await clickInRow(page, "d.txt", { title: "Stage" }));
     ok("  stages it", await waitUntil(() => git(WORK, "diff", "--cached", "--name-only") === "d.txt"));
@@ -518,7 +620,7 @@ try {
     await openChanges();
     const st = await buttonState(page, "Stash changes…");
     ok("Stash changes… is offered on a dirty tree", st?.disabled === false, JSON.stringify(st));
-    await click(page, "Stash changes…");
+    await mustClick("Stash changes…");
     await page.waitForSelector('input[aria-label="Stash message"]', { timeout: WAIT });
     ok("the dialog counts the change", (await text(page)).includes("1 uncommitted change (0 staged, 1 not staged, 0 new)"));
     await page.type('input[aria-label="Stash message"]', "wip live");
@@ -542,7 +644,7 @@ try {
   // -----------------------------------------------------------------------
   await scenario("c. Branches: create, switch, rename, delete", async () => {
     await openChanges();
-    await click(page, "Branches");
+    await openBranchesDialog();
     await page.waitForSelector('input[aria-label="New branch name"]', { timeout: WAIT });
     await page.type('input[aria-label="New branch name"]', "feature/live");
     ok("the switch checkbox is on by default", await page.$eval('input[aria-label="Switch to the new branch"]', (el) => el.checked));
@@ -659,7 +761,7 @@ try {
     ok("  the row offers Keep mine and Take theirs", row !== null && row.buttons.some((b) => b.text === "Keep mine") && row.buttons.some((b) => b.text === "Take theirs"), JSON.stringify(row?.buttons));
     ok("  and Commit is blocked while the conflict remains", (await buttonState(page, "Commit"))?.disabled === true);
     ok("Take theirs", await clickInRow(page, "c.txt", { text: "Take theirs" }));
-    ok("  the page reports the file resolved", await waitText(page, "1 file(s) resolved."));
+    ok("  the page shows the file resolved", await resolvedShown("c.txt"));
     ok("  c.txt holds their content", fs.readFileSync(`${WORK}/c.txt`, "utf8") === "theirs\n");
     ok("  and is staged, no conflict left", git(WORK, "diff", "--cached", "--name-only") === "c.txt" && git(WORK, "diff", "--name-only", "--diff-filter=U") === "");
     s = await text(page);
@@ -669,7 +771,9 @@ try {
     const commit = await buttonState(page, "Commit");
     ok("  and Commit enabled", commit?.disabled === false, JSON.stringify(commit));
     ok("Commit", await click(page, "Commit"));
-    const settled = await Promise.race([waitText(page, "Committed ", 15000), waitText(page, "A commit needs a message", 15000)]);
+    // WAIT, not 15 s: on a loaded PC the page's refresh ran first and the
+    // commit only started after a shorter wait had given up (H3's run).
+    const settled = await Promise.race([waitText(page, "Committed "), waitText(page, "A commit needs a message")]);
     s = await text(page);
     ok("  the merge is concluded (no MERGE_HEAD)", settled && !exists(`${WORK}/.git/MERGE_HEAD`), s.includes("A commit needs a message") ? "the page sent an empty message: 'A commit needs a message.'" : "");
     ok("  git: HEAD is a merge commit with the right subject", git(WORK, "rev-list", "--parents", "-1", "HEAD").split(" ").length === 3 && subjectOf(WORK, "HEAD") === "Merge remote-tracking branch 'origin/main'");
@@ -683,7 +787,7 @@ try {
   });
 
   // -----------------------------------------------------------------------
-  await scenario("j. Sync card: Assess (fetches) then Sync now", async () => {
+  await scenario("j. Update drawer: Preview update (fetches) then Update now", async () => {
     git(OTHER, "pull", "-q", "--ff-only");
     write(`${OTHER}/more.txt`, "more\n");
     git(OTHER, "add", "-A");
@@ -691,24 +795,26 @@ try {
     git(OTHER, "push", "-q", "origin", "main");
     const incoming = git(OTHER, "rev-parse", "HEAD");
     await openChanges();
-    ok("Sync now is not offered before a plan exists", (await button(page, "Sync now")) === null);
-    ok("Assess (fetches)", await click(page, "Assess (fetches)"));
+    ok("Update now is not offered before a plan exists", (await button(page, "Update now")) === null);
+    ok("Preview update", await click(page, "Preview update"));
+    ok("  opens the Update drawer", await waitUntilAsync(async () => (await page.$('[role="dialog"][aria-label="Update"]')) !== null));
     ok("  the plan is a sentence", await waitText(page, "replayed on top of 1 new commit from origin/main"));
     let s = await text(page);
     ok("  main is 0 ahead and 1 behind", s.includes("main is 0 ahead and 1 behind origin/main"));
     ok("  the submodule table says vendor/sub has nothing to do", s.includes("vendor/sub") && s.includes("nothing to do"));
     ok("  Assess fetched: git sees the incoming commit", git(WORK, "rev-parse", "origin/main") === incoming);
     ok("  nothing moved yet", git(WORK, "rev-parse", "HEAD") !== incoming);
-    const st = await buttonState(page, "Sync now");
-    ok("  Sync now is enabled", st?.disabled === false, JSON.stringify(st));
-    ok("Sync now", await click(page, "Sync now"));
-    ok("  the page says Synced: fast-forwarded", await waitText(page, "Synced: fast-forwarded to 1 new commit from origin/main."));
+    const st = await buttonState(page, "Update now");
+    ok("  Update now is enabled", st?.disabled === false, JSON.stringify(st));
+    ok("Update now", await click(page, "Update now"));
+    ok("  the page says Updated: fast-forwarded", await waitText(page, "Updated: fast-forwarded to 1 new commit from origin/main."));
+    ok("  and the drawer closed", (await page.$('[role="dialog"][aria-label="Update"]')) === null);
     ok("  git: HEAD equals origin/main at other's commit", git(WORK, "rev-parse", "HEAD") === incoming && subjectOf(WORK, "HEAD") === "other 2 (live)");
     ok("  the tree is clean and no stash is left", git(WORK, "status", "--porcelain") === "" && git(WORK, "stash", "list") === "");
     s = await text(page);
     ok("  the result table shows the new HEAD", s.includes(`→ ${short(incoming)}`));
     ok("  every check passed", s.includes("All 6 checks passed"));
-    ok("  the page reflects the new HEAD: level with origin/main, plan cleared", s.includes("Nothing to pull — you're level with origin/main") && (await button(page, "Assess (fetches)")) !== null);
+    ok("  the page reflects the new HEAD: level with origin/main, the preview offered again", s.includes("Nothing to pull — you're level with origin/main") && (await button(page, "Preview update")) !== null);
   });
 
   // -----------------------------------------------------------------------
@@ -721,7 +827,7 @@ try {
     await openPanel(target);
     let s = await text(page);
     ok("Go to commit opens the panel with the real subject and hash", s.includes(subjectOf(WORK, target)) && s.includes(target));
-    await click(page, "Go back to this commit…");
+    await mustClick("Go back to this commit…");
     await page.waitForSelector('[role="radiogroup"][aria-label="Go back mode"]', { timeout: WAIT });
     await waitGone(page, "Checking where this commit sits");
     s = await text(page);
@@ -751,7 +857,7 @@ try {
     ok("the tip is a plain commit on main", git(WORK, "branch", "--show-current") === "main" && git(WORK, "rev-list", "--parents", "-1", "HEAD").split(" ").length === 2);
     await openHistory();
     await openPanel(head);
-    await click(page, "Undo this commit (revert)");
+    await mustClick("Undo this commit (revert)");
     ok(`it asks "Revert ${short(head)}?"`, await waitText(page, `Revert ${short(head)}?`));
     ok("  with no mainline question for a plain commit", (await page.$('[role="radiogroup"][aria-label="Mainline"]')) === null);
     ok("  Revert", await click(page, "Revert"));
@@ -761,6 +867,93 @@ try {
     ok("  the branch is 1 ahead of upstream", git(WORK, "rev-list", "--count", "origin/main..HEAD") === "1");
     ok("  the History page lists the revert", await waitText(page, 'Revert "other 2 (live)"'));
     ok("  and says 1 to push (after the sync status was re-read)", await waitText(page, "Up to date with origin/main · 1 to push"));
+  });
+
+  // -----------------------------------------------------------------------
+  await scenario("k. A dot-named submodule: the folder icon scopes the page to it; Pull inside and Update to act on it alone", async () => {
+    // A shape seen in a real repository: submodule folders whose names start with a dot.
+    git(WORK, "submodule", "add", "-q", `${ENV.sb}/sub.git`, ".audit");
+    git(WORK, "commit", "-qm", "add .audit (live)");
+    git(WORK, "push", "-q", "origin", "main");
+    const AUDIT = `${WORK}/.audit`;
+    const subIs = async (v) => {
+      try {
+        await page.waitForFunction((x) => localStorage.getItem("gitswitch:repo.sub") === JSON.stringify(x), { timeout: WAIT }, v);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await openChanges();
+    let s = await text(page);
+    const at = s.indexOf(".audit");
+    ok("the card lists .audit with its own branch and upstream", /\.audit[\s\S]{0,300}?main → origin\/main/.test(s), s.slice(at, at + 200));
+    ok("Open on the .audit row (the folder icon)", await clickInRowWhen(page, ".audit", { title: "Work in this submodule as its own repository" }));
+    ok("  the scope is .audit", await subIs(".audit"));
+    ok("  and the page reads the submodule itself: level with origin/main", await waitText(page, "Nothing to pull"));
+    ok("  git: it is on main", git(AUDIT, "symbolic-ref", "--short", "HEAD") === "main");
+    ok("Back to the repository", await click(page, "Back to the repository"));
+    ok("  the scope is the repository again", await subIs(""));
+    ok("  which lists its submodules", await waitText(page, "Submodules:"));
+
+    // Someone pushes to the submodule's own upstream: Pull inside brings it in; the parent then sees the move.
+    const SEED = `${ENV.sb}/seed/sub`;
+    git(SEED, "pull", "-q", "--ff-only");
+    write(`${SEED}/more.txt`, "more\n");
+    git(SEED, "add", "-A");
+    git(SEED, "commit", "-qm", "sub more (live)");
+    git(SEED, "push", "-q", "origin", "main");
+    ok("Pull inside on the .audit row", await clickInRowWhen(page, ".audit", { text: "Pull inside" }));
+    ok("  the page says Pulled 1 commit(s)", await waitText(page, "Pulled 1 commit(s)"));
+    ok("  git: .audit is at its upstream's tip, still on main", git(AUDIT, "rev-parse", "HEAD") === git(SEED, "rev-parse", "HEAD") && git(AUDIT, "symbolic-ref", "--short", "HEAD") === "main");
+    ok("  the parent still records the old commit", git(WORK, "rev-parse", "HEAD:.audit") !== git(AUDIT, "rev-parse", "HEAD"));
+    ok("  and the card says so", await waitText(page, "moved 1 commit ahead"));
+    ok("  vendor/sub was not touched", git(SUB, "rev-parse", "HEAD") === git(WORK, "rev-parse", "HEAD:vendor/sub"));
+
+    // The record moves past the checkout (a pull of the superproject does this): Update to <recorded> checks it out.
+    git(WORK, "add", ".audit");
+    git(WORK, "commit", "-qm", "bump .audit (live)");
+    git(AUDIT, "reset", "-q", "--hard", "HEAD~1");
+    const recorded = git(WORK, "rev-parse", "HEAD:.audit");
+    await openChanges();
+    ok("the row offers Update to <recorded>", await waitText(page, `Update to ${short(recorded)}`));
+    ok("Update to <recorded>", await clickInRowWhen(page, ".audit", { title: "git submodule update -- .audit" }));
+    ok("  the page says 1 of 1 submodule(s) up to date.", await waitText(page, "1 of 1 submodule(s) up to date."));
+    ok("  git: .audit is at the recorded commit", await waitUntil(() => git(AUDIT, "rev-parse", "HEAD") === recorded));
+    ok("  vendor/sub still was not touched", git(SUB, "rev-parse", "HEAD") === git(WORK, "rev-parse", "HEAD:vendor/sub"));
+    ok("  and the card calls it clean again", await waitText(page, "up to date with what this repo records"));
+  });
+
+  // -----------------------------------------------------------------------
+  await scenario("l. A conflict pauses the update; Keep mine resolves it; Continue update finishes with every check passed", async () => {
+    git(OTHER, "pull", "-q", "--ff-only");
+    write(`${OTHER}/c.txt`, "theirs again\n");
+    git(OTHER, "commit", "-qam", "theirs c again (live)");
+    git(OTHER, "push", "-q", "origin", "main");
+    write(`${WORK}/c.txt`, "mine again\n");
+    git(WORK, "commit", "-qam", "mine c again (live)");
+    const ownBefore = git(WORK, "rev-list", "--count", "origin/main..HEAD");
+    await openChanges();
+    ok("Preview update", await click(page, "Preview update"));
+    ok("  the plan warns that both sides changed c.txt", await waitText(page, "Both sides changed c.txt"));
+    const author = git(WORK, "log", "-1", "--format=%an", "HEAD");
+    const drawerTxt = await page.evaluate(() => document.querySelector('[role="dialog"][aria-label="Update"]')?.innerText ?? "");
+    ok("  and names who did what, in the drawer", drawerTxt.includes("theirs c again (live)") && drawerTxt.includes("mine c again (live)") && author.length > 0 && drawerTxt.includes(author), `author "${author}"`);
+    ok("Update now", await click(page, "Update now"));
+    ok("  the update pauses on the conflict", await waitText(page, "Update paused: conflicts to resolve."));
+    ok("  git: the rebase is stopped on c.txt", exists(`${WORK}/.git/rebase-merge`) && git(WORK, "diff", "--name-only", "--diff-filter=U") === "c.txt");
+    ok("  the conflict list names it with the sides", await waitText(page, "both modified"));
+    ok("  Continue update waits", (await buttonState(page, "Continue update"))?.disabled === true);
+    ok("Keep mine", await clickInRowWhen(page, "c.txt", { text: "Keep mine" }));
+    ok("  the page shows the file resolved", await resolvedShown("c.txt"));
+    ok("  c.txt holds my content", fs.readFileSync(`${WORK}/c.txt`, "utf8") === "mine again\n");
+    ok("  Continue update is enabled once nothing is unmerged", await waitUntilAsync(async () => (await buttonState(page, "Continue update"))?.disabled === false));
+    ok("Continue update", await click(page, "Continue update"));
+    const said = await waitText(page, "Updated: ");
+    ok("  the page says Updated", said, said ? "" : (await text(page)).replace(/\s+/g, " ").slice(0, 900));
+    ok("  with every check passed — the resolved commit counts as on top", await waitText(page, "All 6 checks passed"));
+    ok("  git: my commits are on top of upstream's, nothing in progress, the state file gone", git(WORK, "rev-list", "--count", "origin/main..HEAD") === ownBefore && !exists(`${WORK}/.git/rebase-merge`) && !exists(`${WORK}/.git/gitswitch-sync.json`));
+    ok("  and c.txt is mine", git(WORK, "show", "HEAD:c.txt") === "mine again");
   });
 } finally {
   await browser.close();
