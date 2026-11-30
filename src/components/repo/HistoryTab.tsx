@@ -615,8 +615,10 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
       {repo && (
         <div className="flex flex-col lg:flex-row gap-6 min-w-0">
           {/* ---------------- branches ---------------- */}
-          <div className="w-full lg:w-72 shrink-0 space-y-3">
-            <Card>
+          {/* In a wide window this column stays pinned while a long history scrolls the page,
+              and the branch list grows to the window's height (minus the terminal drawer). */}
+          <div className="w-full lg:w-72 shrink-0 space-y-3 lg:sticky lg:top-6 lg:self-start lg:flex lg:flex-col lg:overflow-y-auto lg:max-h-[calc(100vh_-_3rem_-_var(--gs-covered,0px))]">
+            <Card className="lg:flex lg:flex-col lg:min-h-0">
               <div className="flex items-center gap-1 mb-3">
                 {(["local", "remote"] as const).map((k) => {
                   const active = (k === "remote") === showRemote;
@@ -665,7 +667,7 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
                 </div>
               ) : (
                 <div
-                  className="space-y-1.5 max-h-[26rem] overflow-y-auto pr-1"
+                  className="space-y-1.5 max-h-[26rem] overflow-y-auto pr-1 lg:max-h-none lg:flex-auto lg:min-h-32"
                   onScroll={(e) => {
                     const el = e.currentTarget;
                     if (el.scrollHeight - el.scrollTop - el.clientHeight < 64) {
@@ -738,7 +740,7 @@ export function HistoryTab({ repo, account, accountEmail, accountsReady, visible
             </Card>
 
             {mergeInfo && (
-              <Card>
+              <Card className="lg:shrink-0">
                 <div className="flex items-center gap-2 mb-2">
                   <GitMerge size={15} className="text-emerald-400" />
                   <h3 className="text-sm font-semibold text-zinc-200">Merge status</h3>
