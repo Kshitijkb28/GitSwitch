@@ -76,5 +76,8 @@ jobs:
         run: |
           sed 's/0\.2\.3/0.2.4/g' devops/06-kubernetes/site.yaml | kubectl apply -f -
           kubectl -n gitswitch rollout status deployment/site --timeout=180s
+          # "rolled out" means the new copies are ready; the old ones still answer
+          # for up to 5 seconds while they leave (preStop). Test once they're gone.
+          timeout 60 bash -c 'while kubectl -n gitswitch get pods --no-headers | grep -q Terminating; do sleep 1; done'
           sh devops/site/smoke-test.sh http://127.0.0.1:8082 0.2.4
           kubectl -n gitswitch rollout history deployment/site

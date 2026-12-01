@@ -96,6 +96,8 @@ The pods are replaced one at a time (`maxUnavailable: 0`: an old one only stops 
 
 When this lesson was written, a first try lost **12 of 150 requests** during the update (`000`, connection refused): Kubernetes stopped old pods a moment before it stopped sending them visitors. The fix is the `preStop` block in `site.yaml`: a pod keeps answering for 5 seconds before it stops. After it: **200 of 200** in both directions.
 
+**"Rolled out" is not quite finished.** `rollout status` says *successfully rolled out* as soon as the new pods are ready. The old ones keep answering for up to 5 more seconds while they leave (that `preStop` again), so for a moment a visitor can still get 0.2.3. GitHub Actions caught this: the lab's workflow tested the site a split second after "rolled out", and 2 of the 15 checks were answered by an old pod. On this PC, testing at once failed 3, 2 and 1 checks in three tries. Waiting until `kubectl -n gitswitch get pods` shows no `Terminating` pod (about 6 seconds) passed every time, and the workflow now waits too.
+
 The page now says 0.2.4. The history:
 
     kubectl -n gitswitch rollout history deployment/site
