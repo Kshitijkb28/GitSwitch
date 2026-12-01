@@ -1,0 +1,107 @@
+# Make every server in [web] a GitSwitch download site (lesson 9).
+#
+#   ansible-playbook -i inventory.ini site.yml
+#
+# Run it twice: the second run reports changed=0. A playbook describes how a
+# server should be; Ansible checks each point and only does what is missing.
+
+- name: Wait until every server answers on SSH
+  hosts: web
+  gather_facts: false
+  tasks:
+    # A server Terraform has just made needs a few seconds to start SSH.
+    - name: Wait for SSH (up to a minute)
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+- name: Set up the GitSwitch download site
+  hosts: web
+  become: true                 # run the tasks with sudo on the server
+  vars:
+    site_dir: "{{ playbook_dir }}/../../site"
+    site_version: "{{ lookup('ansible.builtin.file', site_dir + '/VERSION') }}"
+    build_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/gitswitch-site"
+
+  tasks:
+    - name: Build the pages on this PC (version and download links filled in)
+      ansible.builtin.command: sh {{ site_dir }}/build-site.sh {{ build_dir }} {{ site_version }}
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false      # it changes nothing on the servers
+
+    - name: Install Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Remove Ubuntu's welcome site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload Nginx
+
+    - name: Log formats, the same file the container uses
+      ansible.builtin.copy:
+        src: "{{ site_dir }}/nginx/00-log-formats.conf"
+        dest: /etc/nginx/conf.d/00-log-formats.conf
+        mode: "0644"
+      notify: Reload Nginx
+
+    # One difference from the container: a server keeps its log in a file.
+    - name: The site's settings, logging to /var/log/nginx
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', site_dir + '/nginx/site.conf') | replace('/dev/stdout', '/var/log/nginx/site.json') }}\n"
+        dest: /etc/nginx/conf.d/site.conf
+        mode: "0644"
+      notify: Reload Nginx
+
+    - name: Folders the settings include
+      ansible.builtin.file:
+        path: /etc/nginx/site/logging
+        state: directory
+        mode: "0755"
+
+    - name: The download links for this version
+      ansible.builtin.copy:
+        src: "{{ build_dir }}/downloads.conf"
+        dest: /etc/nginx/site/downloads.conf
+        mode: "0644"
+      notify: Reload Nginx
+
+    - name: The pages
+      ansible.builtin.copy:
+        src: "{{ build_dir }}/html/"
+        dest: /usr/share/nginx/html/
+        mode: "0644"
+
+    - name: Check the settings before using them
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Nginx is running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+
+  handlers:
+    - name: Reload Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+- name: Check each server from the outside
+  hosts: web
+  gather_facts: false
+  tasks:
+    - name: Run the site's smoke test against it
+      ansible.builtin.command: sh {{ playbook_dir }}/../../site/smoke-test.sh {{ site_url }}
+      delegate_to: localhost
+      changed_when: false
+      register: smoke
+
+    - name: Show the result
+      ansible.builtin.debug:
+        msg: "{{ smoke.stdout_lines | last }}"

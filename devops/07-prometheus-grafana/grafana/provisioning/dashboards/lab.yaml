@@ -1,0 +1,10 @@
+# Dashboards as code: Grafana loads every .json file in this folder at start.
+apiVersion: 1
+providers:
+  - name: lab
+    folder: GitSwitch lab
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

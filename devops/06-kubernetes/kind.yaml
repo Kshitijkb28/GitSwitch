@@ -1,0 +1,16 @@
+# A Kubernetes cluster for the lab, made of Docker containers (kind).
+#
+#   kind create cluster --config kind.yaml       about a minute
+#   kind delete cluster --name gitswitch-lab     gives the memory back
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: gitswitch-lab
+nodes:
+  - role: control-plane
+    # The site's Service listens on port 30080 inside the cluster. This makes
+    # it http://localhost:8082 on your PC, and on this computer only.
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8082
+        listenAddress: "127.0.0.1"
+        protocol: TCP

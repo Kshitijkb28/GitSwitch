@@ -1,0 +1,95 @@
+# The download site on Kubernetes (lesson 6): three copies behind one address.
+#
+#   kubectl apply -f site.yaml       make the cluster match this file
+#   kubectl delete -f site.yaml      remove everything this file made
+#
+# Three objects, separated by ---: a Namespace (a folder for the lab's
+# objects), a Deployment (the copies) and a Service (one address for all).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitswitch
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: site
+  namespace: gitswitch
+  labels:
+    app: site
+  annotations:
+    # `kubectl rollout history` shows this: say what each version changed.
+    kubernetes.io/change-cause: "site 0.2.3"
+spec:
+  # How many copies Kubernetes keeps running. Delete one and it makes another.
+  replicas: 3
+  selector:
+    matchLabels:
+      app: site
+  # A new version replaces the copies one at a time, and an old copy only
+  # stops once a new one is ready: visitors never find the site down.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: site
+    spec:
+      containers:
+        - name: site
+          # Change this version and apply the file again: a rolling update.
+          image: gitswitch-site:0.2.3
+          # The image was loaded into the cluster with `kind load`; it is
+          # never downloaded from the internet.
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          # "Ready for visitors?" Only ready copies get requests.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          # "Still alive?" A copy that stops answering three times is restarted.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # Before a copy stops, it keeps answering for 5 seconds: Kubernetes
+          # needs a moment to stop sending it visitors. Without this, a few
+          # requests fail during every update.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          # What one copy needs (requests) and may use at most (limits).
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: site
+  namespace: gitswitch
+spec:
+  # NodePort: open port 30080 on the cluster's machine (kind.yaml maps it to
+  # localhost:8082) and share each request among the ready copies.
+  type: NodePort
+  selector:
+    app: site
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080

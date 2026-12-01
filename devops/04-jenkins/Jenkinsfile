@@ -1,0 +1,138 @@
+// The GitSwitch pipeline on Jenkins (lesson 4).
+//
+// The "Frontend" and "VS Code extension" stages run the same checks GitHub
+// Actions runs on every push (.github/workflows/build.yml, jobs
+// verify-frontend and verify-extension), in the same Node version, so the
+// two can be compared. The last two stages build the download site's image
+// and test it, as .github/workflows/devops-lab.yml does.
+//
+// Not here: build.yml's Rust tests and headless-browser suites. They need
+// the Rust toolchain and several GB of memory; GitHub's machines run them.
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'REF', defaultValue: 'main',
+               description: 'The GitSwitch branch to check (a tag: refs/tags/v0.2.4)')
+    }
+
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        SITE_IMAGE = "gitswitch-site:jenkins-${env.BUILD_NUMBER}"
+        SITE_TEST = "site-test-${env.BUILD_NUMBER}"
+    }
+
+    stages {
+        stage('Get the code') {
+            steps {
+                // Only the newest commit (depth 1): the whole history is 120 MB.
+                checkout scmGit(
+                    branches: [[name: params.REF]],
+                    extensions: [cloneOption(depth: 1, noTags: true, shallow: true)],
+                    userRemoteConfigs: [[url: 'https://github.com/Kshitijkb28/GitSwitch.git']])
+                sh 'git log -1 --format="Checking %h: %s"'
+            }
+        }
+
+        // Each stage below runs inside a Node 20 container, like setup-node's
+        // node-version: 20 in build.yml. Jenkins starts it and removes it after.
+        stage('Frontend') {
+            agent {
+                docker {
+                    image 'node:20.20.2-bookworm'
+                    reuseNode true
+                }
+            }
+            stages {
+                stage('Install (npm ci)') {
+                    steps { sh 'npm ci --no-audit --no-fund' }
+                }
+                stage('TypeScript') {
+                    steps {
+                        sh 'npx tsc --noEmit'
+                        sh '''
+                            if grep -rnwE 'FormEvent|FormEventHandler' src; then
+                              echo "type a form submit as SubmitEvent<HTMLFormElement>"; exit 1
+                            fi
+                        '''
+                    }
+                }
+                stage('Build the frontend') {
+                    steps { sh 'npm run build' }
+                }
+                stage('Contract and release checks') {
+                    steps {
+                        sh 'python3 scripts/verify/harness/ipc.py'
+                        sh 'node scripts/release/updater-manifest.test.mjs'
+                        sh 'node scripts/release/version.mjs --check "v$(node scripts/release/version.mjs)"'
+                        sh 'python3 scripts/verify/harness/packaging.py'
+                    }
+                }
+            }
+        }
+
+        stage('VS Code extension') {
+            agent {
+                docker {
+                    image 'node:20.20.2-bookworm'
+                    reuseNode true
+                }
+            }
+            steps {
+                dir('vscode-extension') {
+                    sh 'npm ci --no-audit --no-fund'
+                    sh 'npx tsc -p .'
+                    sh 'node out/test/resolve.test.js'
+                    sh 'node out/test/gitrun.test.js'
+                    sh 'npm run package'
+                    sh "unzip -l *.vsix | grep -q 'extension/out/extension.js'"
+                }
+                // Keep the .vsix with the build, like upload-artifact in build.yml.
+                archiveArtifacts artifacts: 'vscode-extension/*.vsix', fingerprint: true
+            }
+        }
+
+        stage('Site: build the image') {
+            steps {
+                // The site's source comes from your disk (/lab is devops/,
+                // mounted read-only), the version from the checked-out app.
+                sh '''
+                    version=$(grep -m1 '"version"' package.json | cut -d'"' -f4)
+                    echo "GitSwitch version in this checkout: $version"
+                    docker build -t "$SITE_IMAGE" --build-arg VERSION="$version" /lab/site
+                '''
+            }
+        }
+
+        stage('Site: start it and test it') {
+            steps {
+                // The test copy joins Jenkins' own network, so Jenkins reaches
+                // it by name; nothing is published to your PC.
+                sh '''
+                    version=$(grep -m1 '"version"' package.json | cut -d'"' -f4)
+                    docker run -d --name "$SITE_TEST" --network gitswitch-jenkins "$SITE_IMAGE"
+                    sh /lab/site/smoke-test.sh "http://$SITE_TEST" "$version"
+                '''
+            }
+            post {
+                always {
+                    sh 'docker rm -f "$SITE_TEST" >/dev/null 2>&1 || true'
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker image rm "$SITE_IMAGE" >/dev/null 2>&1 || true'
+            // node_modules and the build: about 400 MB a build, not kept.
+            deleteDir()
+        }
+    }
+}

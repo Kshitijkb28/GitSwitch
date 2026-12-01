@@ -1,0 +1,13 @@
+# The download site on your PC (lessons 3 and 5).
+#
+#   docker compose up --build -d    build the image and start it: http://localhost:8081
+#   docker compose logs -f          watch each request arrive (Ctrl+C stops watching)
+#   docker compose down             stop it and remove the container
+name: gitswitch-site
+services:
+  site:
+    build: .
+    image: gitswitch-site:local
+    ports:
+      # 127.0.0.1: this computer only. Nothing else on your network can open it.
+      - "127.0.0.1:8081:80"

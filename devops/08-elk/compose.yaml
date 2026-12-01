@@ -1,0 +1,92 @@
+# Collecting and searching the site's logs (lesson 8): ELK.
+#   Logstash reads each new log line and tidies it,
+#   Elasticsearch stores and indexes it,
+#   Kibana searches it and draws charts.
+#
+#   docker compose up -d --build                          start (Kibana needs 1 to 2 minutes)
+#   bash ../tools/traffic.sh http://127.0.0.1:8084 120     pretend visitors
+#
+#   the site        http://localhost:8084
+#   Kibana          http://localhost:5601   (Discover, data view "GitSwitch site logs")
+#   Elasticsearch   http://localhost:9200
+#
+#   docker compose down -v                                 stop and forget everything
+#
+# Needs about 4 GB of free memory (Kibana 1.8, Elasticsearch 1.5, Logstash 0.7): close big apps first.
+name: gitswitch-elk
+services:
+  # The download site, also writing its log to a file Logstash can read.
+  site:
+    build: ../site
+    image: gitswitch-site:local
+    ports:
+      - "127.0.0.1:8084:80"
+    volumes:
+      - ../site/nginx/log-to-files.conf:/etc/nginx/site/logging/files.conf:ro
+      - site-logs:/var/log/site
+
+  elasticsearch:
+    image: elasticsearch:9.5.7
+    environment:
+      discovery.type: single-node
+      # No passwords: fine on this PC only (127.0.0.1), never on a server.
+      xpack.security.enabled: "false"
+      # Machine learning is not used here; leaving it off saves memory.
+      xpack.ml.enabled: "false"
+      # Java memory: half a GB is plenty for one small index.
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  logstash:
+    image: logstash:9.5.7
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      XPACK_MONITORING_ENABLED: "false"
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./logstash/site-logs-template.json:/usr/share/logstash/templates/site-logs.json:ro
+      - site-logs:/var/log/site:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  kibana:
+    image: kibana:9.5.7
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      # Send no usage data, show no news feed.
+      TELEMETRY_OPTIN: "false"
+      TELEMETRY_ALLOWCHANGINGOPTINSTATUS: "false"
+      NEWSFEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:5601/api/status >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  # Runs once: tells Kibana where the logs are (a "data view"), then stops.
+  kibana-setup:
+    image: elasticsearch:9.5.7   # used only for its curl
+    entrypoint: ["bash", "/setup/kibana-setup.sh"]
+    volumes:
+      - ./kibana-setup.sh:/setup/kibana-setup.sh:ro
+    depends_on:
+      kibana:
+        condition: service_healthy
+
+volumes:
+  site-logs:
+  es-data:

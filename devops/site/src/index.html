@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download GitSwitch {{VERSION}}</title>
+<meta name="description" content="GitSwitch switches git identities automatically, per folder.">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="hero">
+  <img class="logo" src="/icon.png" alt="" width="72" height="72">
+  <h1>GitSwitch <span class="version">{{VERSION}}</span></h1>
+  <p class="tagline">Switch git identities automatically, per folder. Map each folder to a GitHub account once, and every repository inside commits and pushes as the right identity, with the right SSH key.</p>
+</header>
+
+<main class="platforms">
+  <section class="platform" aria-labelledby="windows">
+    <h2 id="windows">Windows</h2>
+    <p class="needs">Windows 10 or 11, 64-bit</p>
+    <a class="button" href="/download/windows">Download .exe</a>
+    <p class="more">or the <a href="/download/windows-msi">.msi installer</a></p>
+    <p class="note">If SmartScreen says "Windows protected your PC": More info, then Run anyway.</p>
+  </section>
+
+  <section class="platform" aria-labelledby="macos">
+    <h2 id="macos">macOS</h2>
+    <p class="needs">Apple silicon and Intel</p>
+    <a class="button" href="/download/macos">Download .dmg</a>
+    <p class="note">First open: open it once, then System Settings, Privacy &amp; Security, Open Anyway.</p>
+  </section>
+
+  <section class="platform" aria-labelledby="linux">
+    <h2 id="linux">Linux</h2>
+    <p class="needs">Ubuntu, Debian and more, 64-bit</p>
+    <a class="button" href="/download/linux-deb">Download .deb</a>
+    <p class="more">or the <a href="/download/linux-appimage">AppImage</a> (any distribution), <a href="/download/linux-rpm">.rpm</a> (Fedora)</p>
+  </section>
+
+  <section class="platform" aria-labelledby="vscode">
+    <h2 id="vscode">VS Code</h2>
+    <p class="needs">The GitSwitch extension</p>
+    <a class="button secondary" href="/download/vscode">Download .vsix</a>
+    <p class="note">Then: <code>code --install-extension gitswitch-{{VERSION}}.vsix</code></p>
+  </section>
+</main>
+
+<footer>
+  <p><a href="/download/checksums">SHA-256 checksums</a> · <a href="https://github.com/{{REPO}}/releases/tag/v{{VERSION}}">What's new in {{VERSION}}</a> · <a href="https://github.com/{{REPO}}">Source code</a></p>
+  <p class="served">This page was answered by <code><!--# echo var="hostname" default="unknown" --></code></p>
+</footer>
+</body>
+</html>

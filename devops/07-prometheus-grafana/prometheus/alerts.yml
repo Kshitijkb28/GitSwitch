@@ -1,0 +1,25 @@
+# When Prometheus raises an alarm. Watch them at http://localhost:9090/alerts:
+# inactive (all fine) -> pending (wrong, waiting "for") -> firing.
+groups:
+  - name: site
+    rules:
+      - alert: SiteDown
+        # The visitor's view failed: no answer, or not a 2xx answer.
+        expr: probe_success{job="site-probe"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: The download site is not answering.
+
+      - alert: ManyNotFound
+        # More than a fifth of the answers in the last 2 minutes were 404:
+        # a broken link somewhere, or someone probing for pages.
+        expr: |
+          sum(rate(site_requests_total{status="404"}[2m]))
+            / sum(rate(site_requests_total[2m])) > 0.2
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the answers are 404 Not Found."

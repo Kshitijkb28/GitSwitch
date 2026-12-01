@@ -1,0 +1,80 @@
+name: DevOps lab
+
+# Checks the DevOps lab (devops/) whenever it changes: the scripts are clean,
+# the Terraform files are valid, the download site builds and passes its
+# smoke test, and the Kubernetes files deploy to a throwaway cluster and
+# survive a rolling update. Lesson 2 (devops/02-github-actions) explains
+# every line.
+on:
+  push:
+    branches: [DevOpsLab]
+    paths:
+      - "devops/**"
+      - ".github/workflows/devops-lab.yml"
+  pull_request:
+    paths:
+      - "devops/**"
+      - ".github/workflows/devops-lab.yml"
+  workflow_dispatch:
+
+# Read-only: nothing here publishes anything.
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Shell scripts (shellcheck)
+        run: >-
+          shellcheck devops/site/*.sh devops/tools/*.sh devops/04-jenkins/start.sh
+          devops/08-elk/kibana-setup.sh devops/09-terraform-ansible/server/start.sh
+      - name: The site exporter compiles
+        run: python3 -m py_compile devops/07-prometheus-grafana/site-exporter.py
+      - name: Install Terraform (the lab's own script, checksum checked)
+        run: |
+          bash devops/tools/install-tools.sh terraform
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Terraform files are formatted and valid
+        working-directory: devops/09-terraform-ansible/terraform
+        run: |
+          terraform fmt -check -diff
+          terraform init -backend=false -input=false
+          terraform validate
+
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build the site image (two versions)
+        run: |
+          docker build -t gitswitch-site:0.2.4 devops/site
+          docker build -t gitswitch-site:0.2.3 --build-arg VERSION=0.2.3 devops/site
+      - name: Start it and run the smoke test
+        run: |
+          docker run -d --name site -p 127.0.0.1:8081:80 gitswitch-site:0.2.4
+          sh devops/site/smoke-test.sh http://127.0.0.1:8081
+      - name: Install kind and kubectl (the lab's own script, checksums checked)
+        run: |
+          bash devops/tools/install-tools.sh kind kubectl
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Deploy 0.2.3 to a throwaway Kubernetes cluster
+        run: |
+          kind create cluster --config devops/06-kubernetes/kind.yaml --wait 120s
+          kind load docker-image gitswitch-site:0.2.3 gitswitch-site:0.2.4 --name gitswitch-lab
+          kubectl apply -f devops/06-kubernetes/site.yaml
+          kubectl -n gitswitch rollout status deployment/site --timeout=180s
+          sh devops/site/smoke-test.sh http://127.0.0.1:8082 0.2.3
+      - name: Rolling update to 0.2.4
+        run: |
+          sed 's/0\.2\.3/0.2.4/g' devops/06-kubernetes/site.yaml | kubectl apply -f -
+          kubectl -n gitswitch rollout status deployment/site --timeout=180s
+          sh devops/site/smoke-test.sh http://127.0.0.1:8082 0.2.4
+          kubectl -n gitswitch rollout history deployment/site
