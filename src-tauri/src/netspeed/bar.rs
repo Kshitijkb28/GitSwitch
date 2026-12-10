@@ -48,6 +48,14 @@ pub fn reset(app: &AppHandle) {
 }
 
 fn place(win: &tauri::WebviewWindow, x: i32, y: i32) {
+    // Already there: asking again is what shifted it. Windows reports the move
+    // a pixel or two off, the next click aims at the computed spot, and the
+    // bar steps left, then right, for as long as the button is clicked.
+    if let Ok(p) = win.outer_position() {
+        if (p.x - x).abs() <= 2 && (p.y - y).abs() <= 2 {
+            return;
+        }
+    }
     *PLACED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let _ = win.set_position(PhysicalPosition::new(x, y));
 }
@@ -100,11 +108,14 @@ fn on_a_screen(app: &AppHandle, [x, y]: [i32; 2]) -> bool {
         .unwrap_or(false)
 }
 
-fn default_position(app: &AppHandle, win: &tauri::WebviewWindow) -> Option<[i32; 2]> {
-    let size = win.outer_size().ok()?;
+fn default_position(app: &AppHandle, _win: &tauri::WebviewWindow) -> Option<[i32; 2]> {
     let m = app.primary_monitor().ok()??;
     let area = m.work_area();
-    let (w, h) = (size.width as i32, size.height as i32);
+    // The size it was made at, not outer_size(): that changes after a move
+    // (another screen's scale), so each click of "Put it back" aimed somewhere
+    // else and the bar stepped left, then right.
+    let scale = m.scale_factor();
+    let (w, h) = ((WIDTH * scale).round() as i32, (HEIGHT * scale).round() as i32);
     if cfg!(windows) {
         // Just above the clock: the free area's bottom right (not on the taskbar's icons).
         Some([area.position.x + area.size.width as i32 - w - 12, area.position.y + area.size.height as i32 - h - 8])
