@@ -63,6 +63,10 @@ pipeline {
                         '''
                     }
                 }
+                stage('Library tests') {
+                    // --if-present: refs older than 2026-12-22 have no test:lib script
+                    steps { sh 'npm run test:lib --if-present' }
+                }
                 stage('Build the frontend') {
                     steps { sh 'npm run build' }
                 }

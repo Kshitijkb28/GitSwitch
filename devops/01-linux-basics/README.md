@@ -186,7 +186,7 @@ Make it runnable, then run it:
 You'll see something like:
 
     Project    : GitSwitch
-    Branch     : DevOpsLab
+    Branch     : main
     Last commit: ae72fbd Ports page: a task manager for listening ports (v0.2.4) (#20) (2 hours ago)
     Commits    : 161
     Version    : 0.2.4
@@ -218,7 +218,7 @@ Tell Claude **"lesson 1 done"**. Claude checks from Windows that:
 - Ubuntu's git has `core.autocrlf=input`,
 - `~/lab/repo-report.sh` is runnable and prints the report.
 
-Then your script is copied into this folder (`devops/01-linux-basics/repo-report.sh`) and committed to the `DevOpsLab` branch, but only after you say OK.
+Then your script is copied into this folder (`devops/01-linux-basics/repo-report.sh`) and goes to `main` through a pull request, but only after you say OK.
 
 ## Words from this lesson
 

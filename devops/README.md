@@ -2,6 +2,8 @@
 
 Learning DevOps from zero on a real project: GitSwitch.
 
+The lessons use `/mnt/d/GitSwitch` (`D:\GitSwitch` on Windows). If your clone is somewhere else, use that path instead.
+
 Every lesson has the same three steps:
 
 1. **The idea**, in plain words.
@@ -58,7 +60,7 @@ GitSwitch's **Ports** page shows each of them while a lesson runs. A container's
 
 ## Ground rules
 
-- This folder lives on the `DevOpsLab` branch. It is never merged into `main` without your word.
+- This folder is on `main`. Lab changes go through a pull request, like any other change.
 - Nothing is committed or pushed without asking you first.
 - No passwords, keys or tokens here: the repository is public. The passwords the lab makes (Jenkins), Terraform's state and the lab's SSH key stay on your PC (`.gitignore`).
 - Every image and tool is pinned to an exact version, so the lab builds the same way next month.

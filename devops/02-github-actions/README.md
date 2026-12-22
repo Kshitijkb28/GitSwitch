@@ -36,7 +36,7 @@ Open Ubuntu:
 
         git branch -r | head -8
 
-- A **branch** is a separate line of work. `origin/...` are the branches on GitHub ("origin" is the usual name for the GitHub copy). This course lives on the branch `DevOpsLab`.
+- A **branch** is a separate line of work. `origin/...` are the branches on GitHub ("origin" is the usual name for the GitHub copy). This course was written on the branch `DevOpsLab`, then merged into `main`.
 - **push** sends your commits to GitHub; **pull** fetches other people's.
 
 ---
@@ -45,23 +45,23 @@ Open Ubuntu:
 
 The whole pipeline is one file: `.github/workflows/build.yml`. A **workflow** has **jobs**; a job runs on a fresh machine (a **runner**) and has **steps**.
 
-**When does it start?** Lines 6 to 13, the `on:` part:
+**When does it start?** Lines 6 to 15, the `on:` part:
 
-    head -13 .github/workflows/build.yml | tail -8
+    head -15 .github/workflows/build.yml | tail -10
 
-On a push to any branch, on a tag starting with `v`, on a pull request, or by hand (`workflow_dispatch`).
+On a push to any branch, on a tag starting with `v`, on a pull request, or by hand (`workflow_dispatch`). The `"!dependabot/**"` line leaves out the branches of Dependabot, GitHub's robot that proposes package updates: their pull requests are checked instead.
 
 **Which jobs?** Jobs sit two spaces in, alone on their line:
 
     grep -nE "^  [a-z-]+:[[:space:]]*$" .github/workflows/build.yml
 
     7:  push:
-    30:  verify-lock:
-    183:  verify-frontend:
-    246:  verify-extension:
-    282:  release-extension:
-    302:  release-updater:
-    332:  build:
+    39:  verify-lock:
+    192:  verify-frontend:
+    257:  verify-extension:
+    293:  release-extension:
+    313:  release-updater:
+    343:  build:
 
 (Line 7 belongs to `on:`; the rest are the six jobs.) Without `[[:space:]]*`, this finds nothing in Ubuntu: every line of this file ends with Windows' invisible `\r` (lesson 1, Part 3).
 
@@ -69,14 +69,14 @@ On a push to any branch, on a tag starting with `v`, on a pull request, or by ha
 
     grep -nE "needs:|runs-on:" .github/workflows/build.yml
 
-    36:    runs-on: ${{ matrix.os }}
-    185:    runs-on: ubuntu-22.04
-    247:    runs-on: ubuntu-22.04
-    284:    needs: [build, verify-extension]
-    287:    runs-on: ubuntu-22.04
-    304:    needs: [build]
-    307:    runs-on: ubuntu-22.04
-    349:    runs-on: ${{ matrix.platform }}
+    45:    runs-on: ${{ matrix.os }}
+    194:    runs-on: ubuntu-22.04
+    258:    runs-on: ubuntu-22.04
+    295:    needs: [build, verify-extension]
+    298:    runs-on: ubuntu-22.04
+    315:    needs: [build]
+    318:    runs-on: ubuntu-22.04
+    360:    runs-on: ${{ matrix.platform }}
 
 - `runs-on: ubuntu-22.04`: a fresh Ubuntu machine, thrown away after the job.
 - `${{ matrix.os }}`: a **matrix** runs the same job once per entry. `verify-lock` and `build` run three times: Windows, macOS, Ubuntu. That's how one file builds installers for three systems.
@@ -121,10 +121,10 @@ Read it now: `cat .github/workflows/devops-lab.yml`. Find the `paths:` lines: th
 
 ## Part 4: see it run on GitHub (when you decide)
 
-The workflow runs once the `DevOpsLab` branch is on GitHub. Pushing it is your decision; you can do it yourself, or ask Claude to. Two things happen:
+The workflow runs when a pull request, or a push to `main`, changes something in `devops/`. You can also start it by hand: **Actions** → **DevOps lab** → **Run workflow**. Opening such a pull request is your decision; you can do it yourself, or ask Claude to. Two things happen:
 
 1. **DevOps lab** runs: about 5 minutes.
-2. **Build installers** (build.yml) runs too, because it starts on a push to *any* branch: about 45 minutes, free on a public repository.
+2. **Build installers** (build.yml) runs too, because it checks every pull request: about 45 minutes, free on a public repository.
 
 Then open the repository on GitHub → **Actions** → **DevOps lab** → the run → a job → each step's output.
 

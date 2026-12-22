@@ -42,6 +42,7 @@ Click **gitswitch** → **Build Now**. The job's page shows the **Stage View**, 
 | Get the code | clones GitSwitch from GitHub, newest commit only | 3 s | 3 s |
 | Install (npm ci) | the frontend's packages, exactly as locked | 10 s | 8 s |
 | TypeScript | type check, and no deprecated event types | 15 s | 15 s |
+| Library tests | `npm run test:lib`: checks of `src/lib` that need no browser | – | – |
 | Build the frontend | `npm run build` | 22 s | 18 s |
 | Contract and release checks | four small scripts from build.yml | 3 s | 2 s |
 | VS Code extension | compile, test, package the .vsix | 32 s | 28 s |
@@ -49,7 +50,7 @@ Click **gitswitch** → **Build Now**. The job's page shows the **Stage View**, 
 | Site: start it and test it | lesson 5's smoke test, 15 checks | 4 s | 3 s |
 | **Whole build** | | **185 s** | **88 s** |
 
-The first run also downloads the Node 20 image (about a minute and a half). **Console Output** shows every command; near the end:
+The times were measured before the Library tests stage was added. The first run also downloads the Node 20 image (about a minute and a half). **Console Output** shows every command; near the end:
 
     ok    /download/windows -> GitSwitch_0.2.4_x64-setup.exe
     ...

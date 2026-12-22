@@ -46,7 +46,7 @@ In software, machines do Build, Test and Release by themselves after every chang
 | **Operate** | GitSwitch runs on people's computers. When GitHub had no macOS machine free ("capacity constraints"), the macOS build was re-run. Handling that is ops work. | people and tools |
 | **Monitor** | GitSwitch has almost nothing here. GitHub counts downloads (0.2.4: 15 so far, most of them our own checks), but there are no error reports and no dashboards. | what lessons 7 and 8 add |
 
-The pipeline is written down in one file, `.github/workflows/build.yml`. Its `on:` part (lines 6–13) says when it starts: on a push to any branch, on a tag that starts with `v`, on a pull request, or by hand.
+The pipeline is written down in one file, `.github/workflows/build.yml`. Its `on:` part (lines 6–15) says when it starts: on a push to any branch except Dependabot's (lesson 2), on a tag that starts with `v`, on a pull request, or by hand.
 
 ## Words you'll hear
 

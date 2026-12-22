@@ -7,7 +7,7 @@ name: DevOps lab
 # every line.
 on:
   push:
-    branches: [DevOpsLab]
+    branches: [main, DevOpsLab]
     paths:
       - "devops/**"
       - ".github/workflows/devops-lab.yml"
