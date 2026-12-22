@@ -14,7 +14,7 @@ source "$(dirname "$0")/lib.sh"
 verify_init apps "Apps Tester" "apps@example.test"
 SB="$(realdir "$SB")"
 if command -v cygpath >/dev/null 2>&1; then
-  echo "apps suite: skipped on Windows (the profile store does not follow HOME there; the Windows rules are unit tests in apps/windows.rs)"
+  echo "apps suite: skipped on Windows (not yet re-proven against GITSWITCH_DATA_DIR; the Windows rules are unit tests in apps/windows.rs)"
   verify_result
   exit $?
 fi

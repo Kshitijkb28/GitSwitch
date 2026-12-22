@@ -3,6 +3,7 @@ name = "gitswitch"
 version = "0.2.4"
 description = "Switch git identities automatically per folder — multiple GitHub accounts, zero manual switching"
 authors = ["Kshitij Bhardwaj"]
+license = "MIT"
 edition = "2021"
 # The workspace's default members bring the helper and the shim's binaries
 # too; `cargo run` (what `tauri dev` calls) must still know which is the app.

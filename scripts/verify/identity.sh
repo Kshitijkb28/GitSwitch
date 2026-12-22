@@ -10,11 +10,12 @@ set -u
 source "$(dirname "$0")/lib.sh"
 verify_init identity "Identity Tester" "identity@example.test"
 SB="$(realdir "$SB")"
-# The profile store lives in the platform data dir, which follows HOME on
-# macOS and Linux but not on Windows — there this suite would write into the
-# real store, so it only runs where that cannot happen.
+# lib.sh points a debug build at the sandbox (`GITSWITCH_DATA_DIR`,
+# `GITSWITCH_HOME`). This suite still does not run on Windows: it was written
+# when the store ignored HOME, and it has not been seen green there. Running
+# it before that proof would be the first time it touches a Windows store.
 if command -v cygpath >/dev/null 2>&1; then
-  echo "identity suite: skipped on Windows (the profile store does not follow HOME there)"
+  echo "identity suite: skipped on Windows (not yet re-proven against GITSWITCH_DATA_DIR)"
   verify_result
   exit $?
 fi

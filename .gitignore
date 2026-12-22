@@ -48,6 +48,12 @@ dist-linux
 .claude/scratch/
 .claude/worktrees/
 
+# Local workstation kit and private notes. Not part of the app.
+windows-kit/
+
+# Issue drafts. Publish them from GitHub after review, not by committing this file.
+GITHUB_ISSUE_DRAFTS.md
+
 # Installers built locally (dist-linux is above)
 dist-mac
 dist-windows

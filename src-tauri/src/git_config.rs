@@ -664,6 +664,59 @@ mod tests {
         }
     }
 
+    /// Backups are taken beside the file that is about to change, in a
+    /// throwaway directory. Nothing here is the person's `~/.gitconfig`.
+    #[test]
+    fn a_backup_is_a_byte_copy_and_only_the_newest_five_are_kept() {
+        let dir = std::env::temp_dir().join(format!(
+            "gitswitch-backup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = dir.join(".gitconfig");
+        let original = b"[user]\n\tname = kept\n\temail = kept@example.test\n";
+        std::fs::write(&cfg, original).unwrap();
+        std::fs::write(dir.join("notes.txt"), b"keep").unwrap();
+        // A name that merely looks related must survive the prune.
+        std::fs::write(dir.join(".gitconfig.backup-not"), b"keep").unwrap();
+        for i in 0..7 {
+            std::fs::write(dir.join(format!(".gitconfig.backup.2020010100000{i}")), format!("old-{i}")).unwrap();
+        }
+
+        backup_file(&cfg).unwrap();
+
+        let mut backups: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".gitconfig.backup."))
+            .collect();
+        backups.sort();
+        assert_eq!(backups.len(), MAX_BACKUPS, "{backups:?}");
+        assert!(!dir.join(".gitconfig.backup.20200101000000").exists());
+        assert!(!dir.join(".gitconfig.backup.20200101000001").exists());
+        assert!(!dir.join(".gitconfig.backup.20200101000002").exists());
+        assert!(dir.join(".gitconfig.backup.20200101000006").exists());
+        let newest = dir.join(backups.last().unwrap());
+        assert_eq!(std::fs::read(&newest).unwrap(), original, "the backup is a byte copy");
+
+        // Recovery is that copy put back. The original file is overwritten
+        // here only inside the throwaway directory.
+        std::fs::write(&cfg, b"corrupted").unwrap();
+        std::fs::copy(&newest, &cfg).unwrap();
+        assert_eq!(std::fs::read(&cfg).unwrap(), original);
+
+        assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"keep");
+        assert_eq!(std::fs::read(dir.join(".gitconfig.backup-not")).unwrap(), b"keep");
+
+        let missing = dir.join("absent.gitconfig");
+        backup_file(&missing).unwrap();
+        assert!(!missing.exists(), "a missing file is not created in order to back it up");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn push_block_rewrites_only_push_urls() {
         let s = push_block_section();

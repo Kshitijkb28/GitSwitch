@@ -80,6 +80,12 @@ struct Shared {
     /// The settings' dock as last given: a different one (Put it back) wins
     /// over a drag, the same one again does not.
     dock_given: Option<Dock>,
+    /// Bumped by "Put it back": the next look places afresh, beside the clock,
+    /// instead of staying where the last look left it.
+    reset_gen: u64,
+    /// Settings reads older than this are from before "Put it back" and must
+    /// not put the dragged spot back.
+    min_gen: u64,
     /// The bar's thread: 0 none, STARTING while it starts.
     thread: u32,
     uia: bool,
@@ -107,6 +113,8 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     view: View::empty(),
     dock: None,
     dock_given: None,
+    reset_gen: 0,
+    min_gen: 0,
     thread: 0,
     uia: false,
     measured: None,
@@ -206,11 +214,15 @@ const DWMWA_CLOAKED: u32 = 14;
 const DWM_CLOAKED_SHELL: u32 = 2;
 
 /// Show, update or take away the bar. Called by the sampler on every tick.
-pub fn sync(want: bool, view: View, dock: Option<Dock>) {
+/// `gen` is the settings generation that `dock` was read with.
+pub fn sync(want: bool, view: View, dock: Option<Dock>, gen: u64) {
     let mut sh = shared();
     sh.want = want;
     sh.view = view;
-    if dock != sh.dock_given {
+    // A read from before "Put it back" still names the old spot. Applying it
+    // would send the bar back the way it just came, and the next click the
+    // other way.
+    if gen >= sh.min_gen && dock != sh.dock_given {
         sh.dock_given = dock;
         sh.dock = dock;
     }
@@ -233,6 +245,21 @@ pub fn sync(want: bool, view: View, dock: Option<Dock>) {
         post(sh.thread, WM_QUIT);
         WAKE.notify_all();
     }
+}
+
+/// "Put it back beside the clock": forget a drag that has not been saved yet,
+/// and place afresh on the next look (not "stay where you are").
+pub fn forget_place() {
+    let gen = super::drag_generation();
+    let thread = {
+        let mut sh = shared();
+        sh.dock = None;
+        sh.dock_given = None;
+        sh.reset_gen = sh.reset_gen.wrapping_add(1);
+        sh.min_gen = gen;
+        sh.thread
+    };
+    post(thread, WM_LOOK);
 }
 
 // ---- the bar's thread ------------------------------------------------------
@@ -336,6 +363,9 @@ struct Drag {
     cursor: i32,
     from: i32,
     moved: bool,
+    /// `drag_generation` when the button went down. A "Put it back" since then
+    /// has a newer one, and this drag must not put its place back.
+    gen: u64,
 }
 
 thread_local! {
@@ -405,6 +435,8 @@ struct Bar {
     no_taskbar: bool,
     /// When the bar last said where it is.
     beat: Option<Instant>,
+    /// "Put it back" generations already placed. A newer one places afresh.
+    applied_reset: u64,
 }
 
 const UP: [u8; 3] = [0xd9, 0x59, 0x26];
@@ -534,6 +566,7 @@ impl Bar {
             cloaked_since: None,
             no_taskbar: false,
             beat: None,
+            applied_reset: 0,
         }
     }
 
@@ -682,10 +715,13 @@ impl Bar {
             MOVED.with(|c| c.set(true));
             note("a drag ended without its button coming up on the bar: let go");
         }
-        let (view, dock, measured) = {
+        let (view, dock, measured, reset_gen) = {
             let sh = shared();
-            (sh.view.clone(), sh.dock, sh.measured.clone())
+            (sh.view.clone(), sh.dock, sh.measured.clone(), sh.reset_gen)
         };
+        // "Put it back": place beside the clock again, don't stay where the
+        // last look left it. Marked applied only once that place happens.
+        let fresh_place = self.applied_reset != reset_gen;
         if view.up.is_empty() && view.down.is_empty() {
             return;
         }
@@ -806,7 +842,7 @@ impl Bar {
         let (x, y, through, tray_left) = if horizontal {
             let tray_left = tray_left_of(tb, &tr);
             let now = (tr.left, tr.right, tray_left);
-            let fresh = measured.filter(|ms| (ms.left, ms.right, ms.tray_left) == now);
+            let fresh = measured.as_ref().filter(|ms| (ms.left, ms.right, ms.tray_left) == now);
             let y = tr.top + (tr.bottom - tr.top - m.h) / 2;
             // The buttons as measured are not those of the taskbar as it is: ask
             // again, and for a moment don't trust them. Not shown yet, the bar
@@ -823,22 +859,43 @@ impl Bar {
                 }
                 let since = *self.stale_since.get_or_insert_with(Instant::now);
                 if since.elapsed() < Duration::from_millis(1500) && shared().uia_error.is_none() {
+                    // Not shown yet: wait, so it doesn't appear on an icon and then jump.
+                    // "Put it back" does not wait: it places from the last icons we have
+                    // (below), instead of sitting still and then sliding when they arrive.
                     if !self.shown {
                         return;
                     }
-                    hold = self.drawn.as_ref().map(|d| (d.x, d.through));
+                    if !fresh_place {
+                        hold = self.drawn.as_ref().map(|d| (d.x, d.through));
+                    }
                 }
             }
             match hold {
                 Some((x, through)) => (x, y, through, tray_left),
                 None => {
                     let mut occupied = vec![Span { lo: tray_left, hi: tr.right }];
-                    if let Some(ms) = fresh {
-                        occupied.extend(ms.spans);
+                    // "Put it back" with a measurement that is a pixel off the
+                    // taskbar as it is now still uses those icons. Placing with
+                    // none lands on them, and the next measure slides the bar away.
+                    let spans = if let Some(ms) = fresh {
+                        Some(&ms.spans)
+                    } else if fresh_place {
+                        measured.as_ref().filter(|ms| ms.right - ms.left == tr.right - tr.left).map(|ms| &ms.spans)
+                    } else {
+                        None
+                    };
+                    if let Some(spans) = spans {
+                        occupied.extend(spans.iter().copied());
                     }
                     let layout = Layout { left: tr.left, right: tr.right, tray_left, occupied, w: m.w, margin, scale };
-                    let at = self.drawn.as_ref().filter(|_| self.shown).map(|d| d.x);
+                    // A fresh place (the button) ignores where it was. Otherwise
+                    // it stays while that spot still fits, so a gap opening and
+                    // closing beside the clock cannot slide it left and right.
+                    let at = if fresh_place { None } else { self.drawn.as_ref().filter(|_| self.shown).map(|d| d.x) };
                     let (x, through) = layout.settle(layout.preferred_x(dock), at);
+                    if fresh_place {
+                        self.applied_reset = reset_gen;
+                    }
                     (x, y, through, tray_left)
                 }
             }
@@ -962,24 +1019,51 @@ impl Drop for Bar {
     }
 }
 
+/// A drop may publish its place only if it is still the drag that started.
+/// `started` is the generation at button-down. `now` is the generation at the
+/// drop. `min_gen` is what "Put it back" published. A reset between those two
+/// reads used to save the drop under the new generation, which put the bar
+/// back where it had just been moved from.
+fn drop_may_publish(started: u64, now: u64, min_gen: u64) -> bool {
+    started == now && started >= min_gen
+}
+
 /// A drop: remembered as a distance from the nearer end, and looked at again
-/// (dropped on icons, it moves clear of them).
-fn dropped(g: Geom) {
+/// (dropped on icons, it moves clear of them). `started` is the generation
+/// captured when the drag began, not one read after the place is written.
+fn dropped(g: Geom, started: u64) {
     let dock = Layout { left: g.left, right: g.right, tray_left: g.tray_left, occupied: Vec::new(), w: g.w, margin: 0, scale: g.scale }.dock_at(g.x);
-    shared().dock = Some(dock);
-    remember(dock);
+    // Generation before the place is published. Reading it afterwards let a
+    // reset in between accept this drop as if it belonged to the new generation.
+    let now = super::drag_generation();
+    {
+        let mut sh = shared();
+        // Re-check under the lock "Put it back" uses to clear the place.
+        if !drop_may_publish(started, now, sh.min_gen) {
+            return;
+        }
+        sh.dock = Some(dock);
+    }
+    remember(dock, started);
 }
 
 // What a drop or a double-click asks of the app, off the bar's thread. A
 // probe runs the bar in a test binary, where there is no app (and linking
 // the app's windows in would need a manifest a test binary doesn't have).
 #[cfg(not(test))]
-fn remember(dock: Dock) {
-    std::thread::spawn(move || super::bar_docked(dock));
+fn remember(dock: Dock, gen: u64) {
+    std::thread::spawn(move || super::bar_docked(dock, gen));
 }
 
 #[cfg(test)]
-fn remember(_dock: Dock) {}
+fn remember(dock: Dock, gen: u64) {
+    REMEMBERED.with(|c| c.set(Some((dock, gen))));
+}
+
+#[cfg(test)]
+thread_local! {
+    static REMEMBERED: Cell<Option<(Dock, u64)>> = const { Cell::new(None) };
+}
 
 #[cfg(not(test))]
 fn open_the_tab() {
@@ -999,7 +1083,9 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_LBUTTONDOWN => {
             if let Some(g) = GEOM.with(|g| g.get()).filter(|g| g.horizontal) {
-                DRAG.with(|d| d.set(Some(Drag { cursor: cursor_x(), from: g.x, moved: false })));
+                // The generation now, not at the drop: a reset while the button
+                // is down must not be saved as this drag's place.
+                DRAG.with(|d| d.set(Some(Drag { cursor: cursor_x(), from: g.x, moved: false, gen: super::drag_generation() })));
                 SetCapture(h);
             }
             0
@@ -1024,7 +1110,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 ReleaseCapture();
                 if d.moved {
                     if let Some(g) = GEOM.with(|c| c.get()) {
-                        dropped(g);
+                        dropped(g, d.gen);
                     }
                 }
             }
@@ -1255,14 +1341,14 @@ pub fn show_for(secs: u64, view: View) -> serde_json::Value {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let until = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < until {
-        sync(true, view.clone(), None);
+        sync(true, view.clone(), None, u64::MAX);
         std::thread::sleep(Duration::from_millis(500));
     }
     let (placed, buttons, measured_for, error) = {
         let sh = shared();
         (sh.placed, sh.measured.as_ref().map(|m| m.spans.len()), sh.measured.as_ref().map(|m| [m.left, m.right]), sh.uia_error.clone())
     };
-    sync(false, view, None);
+    sync(false, view, None, u64::MAX);
     let t = Instant::now();
     while (shared().thread != 0 || shared().uia) && t.elapsed() < Duration::from_secs(3) {
         std::thread::sleep(Duration::from_millis(50));
@@ -1291,7 +1377,7 @@ pub fn heal_check(view: View) -> serde_json::Value {
     let feed_until = |done: &dyn Fn() -> bool| -> Option<u128> {
         let t = Instant::now();
         while t.elapsed() < Duration::from_secs(5) {
-            sync(true, view.clone(), None);
+            sync(true, view.clone(), None, u64::MAX);
             if done() {
                 return Some(t.elapsed().as_millis());
             }
@@ -1326,7 +1412,7 @@ pub fn heal_check(view: View) -> serde_json::Value {
             out["put_back_ms"] = serde_json::json!(feed_until(&|| at_place()));
         }
     }
-    sync(false, view, None);
+    sync(false, view, None, u64::MAX);
     let t = Instant::now();
     while shared().thread != 0 && t.elapsed() < Duration::from_secs(3) {
         std::thread::sleep(Duration::from_millis(50));
@@ -1369,6 +1455,50 @@ mod tests {
         assert_eq!((half >> 16) & 0xff, 128, "premultiplied: never above the alpha");
         assert_eq!((half >> 8) & 0xff, 64);
         assert_eq!(half & 0xff, 0);
+    }
+
+    fn geom_at(x: i32) -> Geom {
+        Geom { left: 0, right: 2000, tray_left: 1600, w: 80, x, y: 1000, scale: 1.0, horizontal: true }
+    }
+
+    #[test]
+    fn a_drop_from_before_put_it_back_does_not_restore_that_place() {
+        assert!(drop_may_publish(5, 5, 0));
+        assert!(drop_may_publish(5, 5, 5), "a drag that started on the generation the reset published");
+        assert!(!drop_may_publish(5, 6, 6), "a reset between the button going down and the drop");
+        assert!(!drop_may_publish(5, 5, 6), "the place was already cleared under a newer generation");
+
+        let (old_dock, old_min) = {
+            let sh = shared();
+            (sh.dock, sh.min_gen)
+        };
+        let started = super::super::drag_generation();
+        let kept = Dock { anchor: super::super::dock::Anchor::Left, px: 1 };
+        {
+            let mut sh = shared();
+            sh.dock = Some(kept);
+            // "Put it back" has published a newer generation than this drag.
+            sh.min_gen = started.wrapping_add(1);
+        }
+        super::REMEMBERED.with(|c| c.set(None));
+        dropped(geom_at(100), started);
+        assert_eq!(shared().dock, Some(kept), "the reset's clear stands; the drop does not write over it");
+        assert!(super::REMEMBERED.with(|c| c.get()).is_none(), "a stale drop is not saved");
+
+        let now = super::super::drag_generation();
+        {
+            let mut sh = shared();
+            sh.min_gen = now;
+            sh.dock = None;
+        }
+        dropped(geom_at(100), now);
+        let saved = super::REMEMBERED.with(|c| c.get());
+        assert_eq!(saved.map(|(_, gen)| gen), Some(now), "the save uses the generation from button-down");
+        assert_eq!(shared().dock, saved.map(|(dock, _)| dock));
+
+        let mut sh = shared();
+        sh.dock = old_dock;
+        sh.min_gen = old_min;
     }
 
     #[test]

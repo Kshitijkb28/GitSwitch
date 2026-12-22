@@ -2,6 +2,8 @@
 name = "gitswitch-lock-core"
 version = "0.1.0"
 description = "The pure part of GitSwitch's push lock: job/registry types, validators and config renderers shared by the app and the privileged lock helper"
+authors = ["Kshitij Bhardwaj"]
+license = "MIT"
 edition = "2021"
 publish = false
 

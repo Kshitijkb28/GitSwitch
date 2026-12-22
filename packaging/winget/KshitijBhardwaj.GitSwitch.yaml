@@ -1,0 +1,32 @@
+# Draft. Not submitted. See ../README.md.
+# WinGet's current schema prefers one file per locale and installer.
+# This is a single manifest so a reviewer can see the whole package.
+PackageIdentifier: KshitijBhardwaj.GitSwitch
+PackageVersion: 0.2.4
+PackageLocale: en-US
+Publisher: Kshitij Bhardwaj
+PublisherUrl: https://github.com/Kshitijkb28
+PackageName: GitSwitch
+PackageUrl: https://github.com/Kshitijkb28/GitSwitch
+License: MIT
+LicenseUrl: https://github.com/Kshitijkb28/GitSwitch/blob/main/LICENSE
+ShortDescription: Switch git identities automatically, per folder.
+Description: Desktop app that maps folders to git identities and SSH keys using git includeIf rules.
+Moniker: gitswitch
+Tags:
+  - git
+  - github
+  - ssh
+ReleaseDate: 2026-12-01
+Installers:
+  - Architecture: x64
+    InstallerType: exe
+    Scope: machine
+    InstallerUrl: https://github.com/Kshitijkb28/GitSwitch/releases/download/v0.2.4/GitSwitch_0.2.4_x64-setup.exe
+    InstallerSha256: abb707a845befd138903dc2d9055d6822fe4a24a13df4b75f5539d22e003641d
+    InstallerSwitches:
+      Silent: /S
+      SilentWithProgress: /S
+    UpgradeBehavior: install
+ManifestType: singleton
+ManifestVersion: 1.6.0

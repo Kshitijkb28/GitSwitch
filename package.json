@@ -2,12 +2,14 @@
   "name": "gitswitch",
   "private": true,
   "version": "0.2.4",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:lib": "esbuild src/lib/lib.test.ts --bundle --platform=node --format=esm --outfile=dist-ssr/lib.test.mjs && node dist-ssr/lib.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -28,6 +30,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
+    "esbuild": "^0.27.7",
     "tailwindcss": "^4.3.0",
     "typescript": "~5.8.3",
     "vite": "^7.0.4"

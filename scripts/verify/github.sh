@@ -12,10 +12,11 @@ set -u
 source "$(dirname "$0")/lib.sh"
 verify_init github "GitHub Tester" "gh@example.test"
 SB="$(realdir "$SB")"
-# The profile store follows HOME on macOS and Linux, not on Windows: there the
-# store would be the real one. The request logic is covered there by the unit tests.
+# lib.sh points a debug build at the sandbox. This suite still skips on
+# Windows until that path has been seen green. The request logic is covered
+# by the unit tests.
 if command -v cygpath >/dev/null 2>&1; then
-  echo "github suite: skipped on Windows (the profile store does not follow HOME there)"
+  echo "github suite: skipped on Windows (not yet re-proven against GITSWITCH_DATA_DIR)"
   verify_result
   exit $?
 fi

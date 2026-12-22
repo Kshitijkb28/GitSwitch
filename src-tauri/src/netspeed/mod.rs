@@ -257,6 +257,10 @@ struct State {
     dirty: bool,
     /// The last time the start-up entry was made to match: what failed.
     startup_error: Option<String>,
+    /// Bumped by "Put it back". A drag saved under an older one is dropped,
+    /// so a slow save cannot put the bar back where it was and then have the
+    /// next click send it the other way.
+    dock_gen: u64,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -279,6 +283,7 @@ fn state() -> &'static Mutex<State> {
             showing_text: false,
             dirty: true,
             startup_error: None,
+            dock_gen: 0,
         })
     })
 }
@@ -520,11 +525,11 @@ fn light_taskbar() -> bool {
 /// Put the speed where the settings say: beside or in the tray icon, in the
 /// speed bar — or take it away again.
 fn show(app: &AppHandle) {
-    let (s, down, up, name, was_showing) = {
+    let (s, down, up, name, was_showing, dock_gen) = {
         let mut st = lock();
         st.dirty = false;
         let (d, u, name) = source_rate(&st.settings.source, &st.ifaces, &st.rates);
-        (st.settings.clone(), d, u, name, st.showing_text)
+        (st.settings.clone(), d, u, name, st.showing_text, st.dock_gen)
     };
     let want = s.wants_tray_text();
     if let Some(tray) = app.tray_by_id(crate::tray::ID) {
@@ -550,7 +555,10 @@ fn show(app: &AppHandle) {
         bar && s.bar_on_taskbar(),
         taskbar::View { up: format::full(up, s.bits()), down: format::full(down, s.bits()), show: s.show.clone(), light: light_taskbar(), bits: s.bits() },
         s.bar_dock,
+        dock_gen,
     );
+    #[cfg(not(windows))]
+    let _ = dock_gen;
     #[cfg(windows)]
     write_bar_log(taskbar::take_log());
     bar::sync(app, bar && !s.bar_on_taskbar(), s.bar_pos);
@@ -641,11 +649,23 @@ pub(crate) fn bar_moved(_app: &AppHandle, x: i32, y: i32) {
     write_json("netspeed.json", &st.settings);
 }
 
+/// The generation a drag should be saved under. A "Put it back" since then
+/// makes the save a no-op.
+#[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn drag_generation() -> u64 {
+    lock().dock_gen
+}
+
 /// The speed bar was dragged along the taskbar: remembered (off the bar's thread).
 #[cfg(windows)]
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn bar_docked(dock: dock::Dock) {
+pub(crate) fn bar_docked(dock: dock::Dock, gen: u64) {
     let mut st = lock();
+    // "Put it back" won the race: this drag is from before that click.
+    if st.dock_gen != gen {
+        return;
+    }
     st.settings.bar_dock = Some(dock);
     write_json("netspeed.json", &st.settings);
 }
@@ -655,11 +675,17 @@ pub(crate) fn bar_docked(dock: dock::Dock) {
 pub fn bar_reset(app: &AppHandle) {
     {
         let mut st = lock();
+        st.dock_gen = st.dock_gen.wrapping_add(1);
         st.settings.bar_dock = None;
         st.settings.bar_pos = None;
         st.dirty = true;
         write_json("netspeed.json", &st.settings);
     }
+    // The taskbar bar places afresh. A click that only cleared settings would
+    // leave it where it last settled, and the next look could send it the
+    // other way when the gap beside the clock opened or closed.
+    #[cfg(windows)]
+    taskbar::forget_place();
     bar::reset(app);
 }
 

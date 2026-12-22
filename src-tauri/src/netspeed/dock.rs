@@ -107,15 +107,21 @@ impl Layout {
         self.gaps().iter().any(|g| x >= g.lo + self.margin && x + self.w <= g.hi - self.margin)
     }
 
-    /// Where the bar goes now, given where it is (`at`): where it was put if
-    /// that is free; otherwise, once moved aside, it stays put while it still
-    /// fits (the icons slide back and forth as tray icons come and go), and
-    /// moves to the nearest free spot only when something needs its place.
-    /// The bool: there is room nowhere (it stays put and lets clicks through).
+    /// Where the bar goes now. `want` is where it was put, or beside the clock
+    /// when it has not been put anywhere (`at` is None: the first look, or
+    /// "Put it back"). Once it is somewhere that still fits, it stays there.
+    /// Going back to `want` whenever that gap opens, and away again when it
+    /// closes, is what slid the speed left and right. It moves only when
+    /// nothing is there yet, or something needs the place it has. The bool:
+    /// there is room nowhere (it stays at `want` and lets clicks through).
     pub fn settle(&self, want: i32, at: Option<i32>) -> (i32, bool) {
+        if let Some(a) = at {
+            if self.fits(a) {
+                return (a, false);
+            }
+        }
         match self.place(want) {
-            Some(x) if x == want => (x, false),
-            Some(x) => (at.filter(|&a| self.fits(a)).unwrap_or(x), false),
+            Some(x) => (x, false),
             None => (want, true),
         }
     }
@@ -173,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn moved_aside_it_stays_put_while_it_fits_and_comes_back_when_it_can() {
+    fn moved_aside_it_stays_put_while_it_fits_and_does_not_slide_back() {
         let l = crowded();
         let want = l.preferred_x(None);
         assert!(l.fits(293) && !l.fits(294) && l.fits(73) && !l.fits(72) && !l.fits(want), "inside a free stretch, margins kept");
@@ -184,9 +190,15 @@ mod tests {
         assert_eq!(slid.settle(slid.preferred_x(None), Some(293)), (253, false), "Start needs its place: it moves");
         // The icon goes again: the bar doesn't chase Start back.
         assert_eq!(l.settle(want, Some(253)), (253, false));
-        // Room beside the clock again: it goes back there.
+        // Room beside the clock again: it does not slide back across the taskbar.
+        // "Put it back" is a fresh place (`at` none), not a chase.
         let roomy = Layout { occupied: vec![span(408, 1000), span(1526, 1920)], ..crowded() };
-        assert_eq!(roomy.settle(roomy.preferred_x(None), Some(253)), (want, false));
+        let back = roomy.preferred_x(None);
+        assert_eq!(roomy.settle(back, Some(253)), (253, false), "already somewhere that fits: it stays");
+        assert_eq!(roomy.settle(back, None), (back, false), "put back, with room: beside the clock");
+        // The gap beside the clock opens and closes: the bar does not slide right, then left.
+        assert_eq!(l.settle(want, Some(253)), (253, false));
+        assert_eq!(roomy.settle(back, Some(253)), (253, false));
         // Room nowhere: where it was put, letting clicks through.
         let full = Layout { occupied: vec![span(0, 1920)], ..crowded() };
         assert_eq!(full.settle(want, Some(253)), (want, true));

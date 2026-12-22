@@ -197,6 +197,8 @@ jobs:
         run: npm ci
       - name: TypeScript
         run: npx tsc --noEmit
+      - name: Frontend library tests
+        run: npm run test:lib
       - name: No deprecated React event types
         run: |
           if grep -rnwE 'FormEvent|FormEventHandler' src; then

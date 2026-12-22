@@ -5,6 +5,9 @@
   "version": "0.1.0",
   "publisher": "kshitijkb28",
   "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://github.com/Kshitijkb28/GitSwitch",
+  "qna": "https://github.com/Kshitijkb28/GitSwitch/issues",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -58,7 +61,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "package": "vsce package --no-dependencies --skip-license"
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
