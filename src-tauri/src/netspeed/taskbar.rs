@@ -363,6 +363,9 @@ struct Drag {
     cursor: i32,
     from: i32,
     moved: bool,
+    /// `drag_generation` when the button went down. A "Put it back" since then
+    /// has a newer one, and this drag must not put its place back.
+    gen: u64,
 }
 
 thread_local! {
@@ -1016,12 +1019,32 @@ impl Drop for Bar {
     }
 }
 
+/// A drop may publish its place only if it is still the drag that started.
+/// `started` is the generation at button-down. `now` is the generation at the
+/// drop. `min_gen` is what "Put it back" published. A reset between those two
+/// reads used to save the drop under the new generation, which put the bar
+/// back where it had just been moved from.
+fn drop_may_publish(started: u64, now: u64, min_gen: u64) -> bool {
+    started == now && started >= min_gen
+}
+
 /// A drop: remembered as a distance from the nearer end, and looked at again
-/// (dropped on icons, it moves clear of them).
-fn dropped(g: Geom) {
+/// (dropped on icons, it moves clear of them). `started` is the generation
+/// captured when the drag began, not one read after the place is written.
+fn dropped(g: Geom, started: u64) {
     let dock = Layout { left: g.left, right: g.right, tray_left: g.tray_left, occupied: Vec::new(), w: g.w, margin: 0, scale: g.scale }.dock_at(g.x);
-    shared().dock = Some(dock);
-    remember(dock, super::drag_generation());
+    // Generation before the place is published. Reading it afterwards let a
+    // reset in between accept this drop as if it belonged to the new generation.
+    let now = super::drag_generation();
+    {
+        let mut sh = shared();
+        // Re-check under the lock "Put it back" uses to clear the place.
+        if !drop_may_publish(started, now, sh.min_gen) {
+            return;
+        }
+        sh.dock = Some(dock);
+    }
+    remember(dock, started);
 }
 
 // What a drop or a double-click asks of the app, off the bar's thread. A
@@ -1033,7 +1056,14 @@ fn remember(dock: Dock, gen: u64) {
 }
 
 #[cfg(test)]
-fn remember(_dock: Dock, _gen: u64) {}
+fn remember(dock: Dock, gen: u64) {
+    REMEMBERED.with(|c| c.set(Some((dock, gen))));
+}
+
+#[cfg(test)]
+thread_local! {
+    static REMEMBERED: Cell<Option<(Dock, u64)>> = const { Cell::new(None) };
+}
 
 #[cfg(not(test))]
 fn open_the_tab() {
@@ -1053,7 +1083,9 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_LBUTTONDOWN => {
             if let Some(g) = GEOM.with(|g| g.get()).filter(|g| g.horizontal) {
-                DRAG.with(|d| d.set(Some(Drag { cursor: cursor_x(), from: g.x, moved: false })));
+                // The generation now, not at the drop: a reset while the button
+                // is down must not be saved as this drag's place.
+                DRAG.with(|d| d.set(Some(Drag { cursor: cursor_x(), from: g.x, moved: false, gen: super::drag_generation() })));
                 SetCapture(h);
             }
             0
@@ -1078,7 +1110,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 ReleaseCapture();
                 if d.moved {
                     if let Some(g) = GEOM.with(|c| c.get()) {
-                        dropped(g);
+                        dropped(g, d.gen);
                     }
                 }
             }
@@ -1423,6 +1455,50 @@ mod tests {
         assert_eq!((half >> 16) & 0xff, 128, "premultiplied: never above the alpha");
         assert_eq!((half >> 8) & 0xff, 64);
         assert_eq!(half & 0xff, 0);
+    }
+
+    fn geom_at(x: i32) -> Geom {
+        Geom { left: 0, right: 2000, tray_left: 1600, w: 80, x, y: 1000, scale: 1.0, horizontal: true }
+    }
+
+    #[test]
+    fn a_drop_from_before_put_it_back_does_not_restore_that_place() {
+        assert!(drop_may_publish(5, 5, 0));
+        assert!(drop_may_publish(5, 5, 5), "a drag that started on the generation the reset published");
+        assert!(!drop_may_publish(5, 6, 6), "a reset between the button going down and the drop");
+        assert!(!drop_may_publish(5, 5, 6), "the place was already cleared under a newer generation");
+
+        let (old_dock, old_min) = {
+            let sh = shared();
+            (sh.dock, sh.min_gen)
+        };
+        let started = super::super::drag_generation();
+        let kept = Dock { anchor: super::super::dock::Anchor::Left, px: 1 };
+        {
+            let mut sh = shared();
+            sh.dock = Some(kept);
+            // "Put it back" has published a newer generation than this drag.
+            sh.min_gen = started.wrapping_add(1);
+        }
+        super::REMEMBERED.with(|c| c.set(None));
+        dropped(geom_at(100), started);
+        assert_eq!(shared().dock, Some(kept), "the reset's clear stands; the drop does not write over it");
+        assert!(super::REMEMBERED.with(|c| c.get()).is_none(), "a stale drop is not saved");
+
+        let now = super::super::drag_generation();
+        {
+            let mut sh = shared();
+            sh.min_gen = now;
+            sh.dock = None;
+        }
+        dropped(geom_at(100), now);
+        let saved = super::REMEMBERED.with(|c| c.get());
+        assert_eq!(saved.map(|(_, gen)| gen), Some(now), "the save uses the generation from button-down");
+        assert_eq!(shared().dock, saved.map(|(dock, _)| dock));
+
+        let mut sh = shared();
+        sh.dock = old_dock;
+        sh.min_gen = old_min;
     }
 
     #[test]
