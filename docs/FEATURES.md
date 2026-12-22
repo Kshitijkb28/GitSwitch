@@ -55,21 +55,34 @@ for folders that still use HTTPS.
   matches the hidden value as well as the label, so two clones with the same
   name are told apart by their path. Long lists are rendered fifty rows at a
   time and grow as you scroll, so a few hundred repositories open instantly.
-- **Ports** — every port something is listening on, with the process that holds
-  it, the folder it runs from, and the repository and profile that folder belongs
-  to. Two copies of one project collide through what one of them left running —
-  a dev server, a database, a Compose project — and an AI agent in the other copy
-  then finds "something already on this port"; here the person sees which copy it
-  was and stops the right one. **Stop** asks first and sends the polite signal to
-  the whole process group (a dev server's children go with it); a process that
-  ignores it gets **Force stop**. A port published by Docker is stopped through
-  Docker (its container, or its whole Compose project), never by ending Docker
-  Desktop's own process, which is what holds the socket. What may not be stopped
-  from here is named with the reason: root's processes (with the `sudo kill` to
-  run), the system's own, GitSwitch itself and the drawer's shell. On macOS the
-  listing is `lsof` + `netstat` + `ps`; on Linux `ss` + `/proc`; on Windows one
-  PowerShell query — the Linux and Windows listings are unit-tested against their
-  documented formats and have not yet been seen by a person.
+- **Ports** — every program listening on a port, listed the way a task manager
+  lists programs: one row per program with all its ports and, on macOS and
+  Linux, the folder it runs from and the repository and profile that folder
+  belongs to. Two copies of one project collide through what one of them left
+  running — a dev server, a database, a Compose project — and an AI agent in the
+  other copy then finds "something already on this port"; here the person sees
+  which copy it was and ends the right one. Programs are grouped into **Apps**
+  (you can end these), **Docker containers**, **Services** (with other users'
+  programs on macOS and Linux; ending them needs an administrator) and the
+  system's own parts, folded at first. The Name, Ports, PID, Memory, CPU and
+  Started columns sort on a click, and **Only my repositories** keeps what runs
+  from your repositories' folders. A row opens to each port and who can reach
+  it, with **Open** and **Copy**, and to the program's file, folder, repository
+  and services; right-click or **⋯** for its actions. Arrows, Enter, **Delete**
+  (End task), **Ctrl+F** (search) and **F5** (read again) work from the
+  keyboard. The list updates every 5 seconds; **Pause** holds it still. **End
+  task** asks first, then asks the program to close (a dev server's child
+  processes go with it); a program that ignores it gets **Force end**. A port
+  published by Docker is stopped through Docker (**Stop container**, or **Stop
+  project** for its Compose project), never by ending Docker Desktop's own
+  process, which is what holds the socket. What may not be ended from here says
+  why: other users' processes and services (with the administrator command to
+  copy, such as `sudo kill` or `net stop`), the system's own parts, GitSwitch
+  itself and the drawer's shell. Nothing here asks for administrator rights. On
+  macOS the listing is `lsof` + `netstat` + `ps`; on Linux `ss` + `/proc`; on
+  Windows one PowerShell query, with `netstat` + `tasklist` as the fallback.
+  Memory and CPU come from the same tools, and each listing is unit-tested
+  against its tool's output.
 - **Workspaces** — a repository cloned twice (to work in both with AI agents,
   say) gets a separate identity per copy: an eight-character id kept in the
   copy's own `.git/config` (a rename or move keeps it; nothing is pushed), a
@@ -150,6 +163,21 @@ for folders that still use HTTPS.
   blocks in your repositories, the push locks behind the administrator prompt,
   its sign-ins) and then removes the app, keeping your SSH keys and
   repositories.
+- **Net speed** (a sidebar page) — download and upload speed now, the
+  connection in use (with the Wi-Fi network and signal when the system shares
+  them), a live graph, each adapter, and the data used today, this month and
+  since GitSwitch started (Wi-Fi, Ethernet and mobile only, not VPNs or virtual
+  machines, which carry the same data again). **Test my internet speed** runs
+  Cloudflare's speed test (speed.cloudflare.com) on demand, using up to about
+  100 MB; nothing else is sent anywhere. The speed can also be shown outside
+  the window: on Windows as numbers in the tray icon, as a speed bar (on the
+  taskbar or anywhere on the screen), or both. When app icons or the tray need
+  the bar's place on the taskbar, it moves to the nearest free spot and stays
+  there until it is dragged or **Put it back beside the clock** resets it; in
+  the menu bar on macOS and the top bar on Ubuntu,
+  optionally with a floating speed bar. **Start with Windows** (**Open at
+  login** on macOS, **Start when I log in** on Ubuntu) starts GitSwitch at
+  sign-in, without its window, to show the speed.
 - **Clone** — clone over SSH as the right account. The destination folder's
   profile decides the key, or pick one with **Clone as** (the new folder is then
   added to that profile). Downloads submodules with the same result as
@@ -168,6 +196,17 @@ for folders that still use HTTPS.
   The first ten repositories appear as soon as GitHub answers; the rest load in
   the background (a "loading more" note shows until they are all in), and
   switching accounts clears the previous account's list at once.
+- **Publish** — a repository with no remote yet is published from the
+  Repository page: **Publish branch** opens **Publish this repository**, which
+  creates the repository on GitHub without leaving the app (as one of your
+  accounts, under that account or one of its organizations, private unless you
+  pick **Public**, and empty: no README, licence or .gitignore), adds it as
+  `origin` and publishes the branch. **Use an address** takes the address of an
+  empty repository made elsewhere instead; it is checked before anything is
+  saved. The **GitHub** tab's **Settings** changes who can see a repository
+  (**Make public…** / **Make private…**) and deletes it on GitHub (**Delete on
+  GitHub…**, with its name typed; the folder on this computer is not touched).
+  **Create it again on GitHub…** makes a deleted one again under the same name.
 - **Changes** — the everyday git loop, without leaving the app: see every
   changed file with its real diff, stage and unstage individual files, discard
   (with an explicit confirmation naming what gets deleted), commit as the
@@ -242,6 +281,16 @@ for folders that still use HTTPS.
     recovery a failed autostash needs. A stash or autostash that cannot be
     re-applied leaves ordinary conflicts, and the page says where they came
     from.
+  - **Repository states.** Save where you are — the commit, the branch, what
+    is staged and every changed or new file, with the submodules and nested
+    repositories inside — and come back to it later. A repository keeps up to
+    four to begin with; *Keep up to* changes that. *Go back* first saves what
+    is there now as *Before going back*, so it can be undone, keeps the commits
+    that leave the branch on a backup branch, then makes the files exactly as
+    saved. When those commits are already pushed, the branch moves back only if
+    you say so; otherwise the state goes onto a new branch. States stay inside
+    the repository: they survive restarts, are never pushed and never show in
+    History. Ignored files are not part of a state.
   - **Conflicts.** *Keep mine* / *Take theirs* per file or for all, with both
     sides named in your words — during a rebase git's "ours" is the upstream
     and "theirs" is your commit, and the buttons map that for you.
@@ -332,6 +381,12 @@ for folders that still use HTTPS.
   The page shows which login `gh` itself uses (the one git's HTTPS credential
   helper acts as) and can make another one active — `gh auth switch`, without a
   terminal. GitSwitch's own reads always name their account.
+- **Updates** — GitSwitch looks for a newer release shortly after it starts
+  and every six hours; when one is out, the sidebar says **Update available**.
+  **Settings › About** checks on demand and installs it (**Install v… and
+  restart**), but not while a git operation is running. Each copy updates from
+  the same kind of installer it came from, and only to a release signed with
+  the project's key. A copy of 0.1.0 is updated by hand once.
 - **Tray icon**, toast feedback, and a Settings view of the managed gitconfig.
   Pages remember where you were (selected repo, branch, filters) between visits.
 
@@ -363,19 +418,22 @@ cd vscode-extension && npm ci && npm run package
 Download the installer for your OS from the GitHub **Releases** page. The
 builds are not notarized by Apple or signed for Microsoft, so the first open
 needs one extra step on macOS and Windows — see
-[First open on macOS](BUILD.md#first-open-on-macos) and
-[Installing on Windows](BUILD.md#installing).
+[First open on macOS](../BUILD.md#first-open-on-macos) and
+[Installing on Windows](../BUILD.md#installing).
 
 ## Requirements
 
 - **macOS:** the first time, macOS asks to confirm opening an app that is not
-  notarized — see [First open on macOS](BUILD.md#first-open-on-macos).
-- **git** (required)
+  notarized — see [First open on macOS](../BUILD.md#first-open-on-macos).
+- **git** (required). Remote URL rules need git 2.36 or newer.
 - **ssh / ssh-keygen** (preinstalled on macOS, Linux, Windows 10+)
 - **gh** — the [GitHub CLI](https://cli.github.com) (optional; powers the
   one-click key registration, CLI sign-in, and autofill)
 
 ## Development
+
+Read [Sandbox the development build](../CONTRIBUTING.md#sandbox-the-development-build)
+first: a development build uses your real git config, SSH keys and sign-ins.
 
 ```bash
 npm install
@@ -384,7 +442,7 @@ npm run tauri dev     # run the full app from source (hot reload)
 
 ## Building installers
 
-See **[BUILD.md](BUILD.md)** for per-OS builds, the Docker-based Linux build,
+See **[BUILD.md](../BUILD.md)** for per-OS builds, the Docker-based Linux build,
 and the CI workflow that produces macOS/Windows/Linux installers from a git tag.
 
 ```bash
@@ -396,5 +454,8 @@ docker compose up app                  # the app in Docker, shown at http://loca
 ## Testing
 
 ```bash
-cd src-tauri && cargo test             # Rust unit tests
+cargo run --manifest-path src-tauri/Cargo.toml -p gitswitch-sidecars -- debug   # sidecars the build needs
+(cd src-tauri && cargo test --workspace)                                       # Rust unit tests
 ```
+
+The other checks are listed in [Tests](../CONTRIBUTING.md#tests).

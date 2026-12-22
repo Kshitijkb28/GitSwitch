@@ -39,7 +39,7 @@ flowchart TB
 | `src-tauri` | The app. `gitswitch_lib` is the library. The binary is `gitswitch`. |
 | `src-tauri/lock-core` | Push-lock rules shared with the privileged helper. No Tauri dependency. |
 | `src-tauri/lock-helper` | The small helper that writes the administrator-owned lock. |
-| `src-tauri/git-shim` | The `git` that the in-app terminal sees first. It refuses a force-push, `--no-verify`, and a push that would skip the system config where a lock lives. |
+| `src-tauri/git-shim` | The in-app terminal's git guard on Windows, copied in as `git.exe` first on the terminal's PATH. It refuses a force-push, `--no-verify`, and a push that would skip the system config where a lock lives. macOS and Linux get a shell script with the same checks instead, written by `shim_script` in `src/terminal.rs`. |
 | `src-tauri/sidecars` | Builds those binaries into `src-tauri/binaries/` before `tauri dev` and `tauri build`. |
 
 `probe.rs` exists only under `#[cfg(test)]`. The shell suites drive the same
@@ -48,8 +48,8 @@ command functions the UI calls. It is not in the app binary.
 ## Where state lives
 
 - Profile store and per-profile include files: the platform data directory, `com.gitswitch.app`. A debug build uses `GITSWITCH_DATA_DIR` when that variable is set. A release build ignores it.
-- `~/.ssh` is under the home directory `dirs` reports. A debug build uses `GITSWITCH_HOME` when set. `git_home()` in `git_config.rs` prefers `$HOME`, then on Windows `HOMEDRIVE`+`HOMEPATH`, then `USERPROFILE`, because git and `dirs` do not always agree.
-- GitHub tokens are not written into `profiles.json`. The command log redacts tokens before storage (`cmdlog.rs`).
+- `~/.ssh` is under the home directory `dirs` reports. A debug build uses `GITSWITCH_HOME` when set. `git_home()` in `git_config.rs` prefers `$HOME`, then on Windows `HOMEDRIVE`+`HOMEPATH`, then `USERPROFILE`, because git and `dirs` do not always agree. It falls back to the `dirs` home (or `GITSWITCH_HOME` in a debug build) only when none of those is set, so in practice `GITSWITCH_HOME` does not move `.gitconfig`; `HOME` does.
+- GitHub tokens are not written into `profiles.json`. A token from GitSwitch's own sign-in goes to the system's credential store under the service `com.gitswitch.app` (`credentials.rs`). A debug build keeps it as a file in `GITSWITCH_TOKEN_DIR` when that is set. The command log redacts tokens before storage (`cmdlog.rs`).
 
 ## What the UI is allowed to assume
 

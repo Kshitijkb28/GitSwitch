@@ -26,7 +26,7 @@ first, so the design can be agreed before the code exists.
 ## Set up
 
 1. Fork [Kshitijkb28/GitSwitch](https://github.com/Kshitijkb28/GitSwitch) and clone your fork.
-2. Install Rust (the version in `rust-toolchain.toml`), Node.js 20+, and git. Windows also needs the Visual Studio C++ build tools. Linux needs the libraries in [BUILD.md](BUILD.md).
+2. Install Rust (the version in `rust-toolchain.toml`), Node.js 20.19+ or 22.12+, and git. Windows also needs the Visual Studio C++ build tools. Linux needs the libraries in [BUILD.md](BUILD.md).
 3. Create a branch from the latest `main`:
 
    ```bash
@@ -35,34 +35,101 @@ first, so the design can be agreed before the code exists.
    git checkout -b fix/short-description
    ```
 
-4. Install and run:
+4. Install and run (read [Sandbox the development build](#sandbox-the-development-build) first):
 
    ```bash
    npm install
    npm run tauri dev
    ```
 
-Use a spare folder and spare git identity while you click around. Debug builds
-honour `GITSWITCH_HOME` and `GITSWITCH_DATA_DIR`. Point those at a throwaway
-directory if you do not want the app to touch your real profile store.
+Use a spare folder and spare git identity while you click around.
+
+### Sandbox the development build
+
+A development build is not sandboxed. Without the settings below it uses the
+same places as an installed GitSwitch, and changes some of them as soon as it
+starts:
+
+- git's global config: `.gitconfig` in the folder git calls home (`HOME`, then
+  on Windows `HOMEDRIVE`+`HOMEPATH`, then `USERPROFILE`). Every profile change
+  backs that file up and rewrites GitSwitch's managed block in it.
+- `~/.ssh`, where the SSH Keys page generates and deletes keys.
+- The profile store, in the platform's data folder under `com.gitswitch.app`.
+  Each start rewrites the profiles' include files there.
+- GitHub sign-ins, in the system's credential store (the macOS Keychain,
+  Windows Credential Manager, the Secret Service on Linux) under the service
+  `com.gitswitch.app`.
+- On Windows, the start-up entry in the `Run` registry key. Each start makes
+  it match the Net speed tab's **Start with Windows** choice, so a new store
+  removes an installed copy's entry, and a shared one points it at the
+  development build.
+
+Setting only `GITSWITCH_HOME` and `GITSWITCH_DATA_DIR` is not enough. The
+first profile in an empty store becomes the default, so its name, email, and
+SSH key go into your real `~/.gitconfig` as the global identity, in place of
+the folder rules an installed GitSwitch wrote there. A backup is kept beside
+the file.
+
+The safest setup is a throwaway OS user account or a virtual machine. On your
+own account, redirect all of the places above before the app starts, the way
+`verify_init` in [scripts/verify/lib.sh](scripts/verify/lib.sh) does for the
+suites. Debug builds honour the `GITSWITCH_` variables below; a release build
+ignores them. In bash (macOS, Linux, or Git Bash on Windows):
+
+```bash
+(
+  # cargo and rustup find the toolchain through HOME on macOS and Linux.
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+  export HOME="$(mktemp -d)"
+  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
+  export GITSWITCH_HOME="$HOME" GITSWITCH_DATA_DIR="$HOME/data" GITSWITCH_TOKEN_DIR="$HOME/tokens"
+  export GITSWITCH_AUTOSTART_KEY='Software\GitSwitchDev'
+  export GH_CONFIG_DIR="$HOME/.config/gh"
+  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+  npm run tauri dev
+)
+```
+
+The parentheses keep the change to this one run. `GITSWITCH_AUTOSTART_KEY` is
+read on Windows only; the start-up entry then goes under that registry key
+instead of the real `Run` key. `GH_CONFIG_DIR` gives the GitHub CLI a config
+file of its own (on Windows `HOME` does not move gh's real config, which is
+under `%APPDATA%`), and the `unset` line keeps a token in your shell away from
+the app.
+
+Some things still act on the real machine with these settings. Try them only
+in a throwaway OS account or a virtual machine:
+
+- The GitHub CLI keeps its tokens in the system's credential store, not in
+  `GH_CONFIG_DIR`. Signing in, switching accounts or signing out of the GitHub
+  CLI from the development build changes your real `gh` sign-in.
+- The push lock, after the administrator prompt, writes the real system files:
+  an include in git's system config and the lock helper with its files.
+- The Uninstall tab works on the real programs and their files.
+
+`verify_init` sets the common variables for the suites; `lock.sh`,
+`identity.sh` and `apps.sh` add their own.
 
 ## Tests
 
-Run the checks that cover your change.
+Run the checks that cover your change, from the repository root.
 
 ```bash
-cd src-tauri && cargo test --workspace
+cargo run --manifest-path src-tauri/Cargo.toml -p gitswitch-sidecars -- debug
+(cd src-tauri && cargo test --workspace)
 npm run test:lib
 ```
+
+The first line builds the sidecars (the lock helper and the terminal's git
+guard) into `src-tauri/binaries/`. The app's build script (tauri-build)
+refuses to compile without them. `npm run tauri dev` runs the same command
+before it starts.
 
 VS Code extension:
 
 ```bash
-cd vscode-extension
-npm ci
-npx tsc -p .
-node out/test/resolve.test.js
-node out/test/gitrun.test.js
+(cd vscode-extension && npm ci && npx tsc -p . &&
+  node out/test/resolve.test.js && node out/test/gitrun.test.js)
 ```
 
 Shell suites, from Git Bash on Windows:
@@ -104,6 +171,10 @@ you are already changing, by hand, to match the file.
 3. Describe the behaviour change, the operating system you ran, and the tests you ran.
 4. Keep the diff limited to the problem. Screenshots help for a UI change. Do not include your real email, a key, or a private repository name.
 5. Expect review on correctness first. CI must pass. The Windows git suites are informational until they have been seen green. A failure there is still worth reading.
+
+`devops/` is a self-contained DevOps learning lab built around GitSwitch. It
+is not part of the app or its releases. A pull request that changes it also
+runs `.github/workflows/devops-lab.yml`.
 
 The maintainer merges. Do not merge your own pull request.
 

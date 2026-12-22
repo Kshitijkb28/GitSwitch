@@ -65,7 +65,7 @@ Use cases that follow from those features:
 
 - A work folder and a personal folder on the same machine, each committing as its own account.
 - An organization repository that should always use the work key, even if the clone is not under the work folder (a remote URL rule).
-- Two checkouts of one project, for example so two agents can work at once, without sharing a Compose project name or a dev-server port.
+- Two checkouts of one project, for example so two agents can work at once. Each copy gets a port offset (`GITSWITCH_PORT_OFFSET`) and, after the first, its own Compose project name. The in-app terminal exports them. GitSwitch does not change ports in your project.
 - Finding a listening port and the checkout that started it, then stopping that process rather than the other copy.
 - Noticing, before the commit, that this repository would be authored as the wrong email.
 
@@ -75,14 +75,14 @@ Use cases that follow from those features:
 | --- | --- | --- |
 | macOS | `GitSwitch_<version>_universal.dmg` | Apple Silicon and Intel, from 0.2.0. Sealed, not notarized. |
 | Windows | `GitSwitch_<version>_x64-setup.exe` and `GitSwitch_<version>_x64_en-US.msi` | x64. Unsigned. SmartScreen asks once. |
-| Linux | `.deb`, `.rpm`, and `.AppImage` | amd64 packages from CI. The 0.1.0 notes said the `.deb` had been installed in a clean Ubuntu 22.04 container and had not yet been run by a person on Linux. Later releases publish the same three Linux formats. |
+| Linux | `.deb`, `.rpm`, and `.AppImage` | amd64 packages from CI. 0.1.0 published only the `.deb`; its notes said it had been installed in a clean Ubuntu 22.04 container and had not yet been run by a person on Linux. Releases from 0.2.0 on publish all three formats. |
 
 GitSwitch drives the system's own git, ssh, and (optionally) `gh`. It does not
 bundle them.
 
 Runtime requirements:
 
-- **git**
+- **git**. Remote URL rules need git 2.36 or newer.
 - **ssh** and **ssh-keygen** (preinstalled on macOS, Linux, and Windows 10/11 OpenSSH Client)
 - **gh**, the [GitHub CLI](https://cli.github.com), only for one-click key registration, CLI sign-in, and autofill
 
@@ -169,7 +169,7 @@ installing.
 
 1. Install git, and install GitSwitch from a release (or run it from source, below).
 2. Open **Profiles** and create one identity: a display name, the git name, the git email, and the folders that should use it. One folder belongs to one profile.
-3. Optional: **SSH Keys** generates an Ed25519 key. Registering it on GitHub is done by hand by default. The app does not upload a private key with its own sign-in.
+3. Optional: **SSH Keys** generates an Ed25519 key. Registering it on GitHub is done by hand by default: **Add to GitHub** copies the public key and opens GitHub's new SSH key page. A `gh` login can register it in one click. GitSwitch's own sign-in does not upload keys.
 4. Put a repository in a mapped folder, or clone into one from **Clone**. Remotes should use SSH (`git@github.com:...`) if the profile's key is what should authenticate. **Convert repos to SSH** does that for HTTPS remotes in a mapped folder.
 5. In that repository, `git config user.email` should print the profile's email. A commit from the terminal uses the same identity, because the rule is in git config, not only in the app.
 6. Open **Doctor** if a commit still goes out as the wrong person.
@@ -253,14 +253,19 @@ A longer map of the crates and the verification suites is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Build and release mechanics are
 in [BUILD.md](BUILD.md).
 
+`devops/` is a self-contained DevOps learning lab built around GitSwitch. It is
+not part of the app or its releases. `.github/workflows/devops-lab.yml` checks it.
+
 ## Development
 
 Prerequisites:
 
 - [Rust](https://rustup.rs), stable. This repository pins **1.99.1** in `rust-toolchain.toml`. Rust 1.100 breaks the Tauri build used here; the comment in that file says why.
-- [Node.js](https://nodejs.org) 20 or newer. CI uses Node 20 and `npm ci`.
+- [Node.js](https://nodejs.org) 20.19+ or 22.12+ (Vite 7 needs one of those). CI uses Node 20 and `npm ci`.
 - A C++ toolchain on Windows (Visual Studio Build Tools, "Desktop development with C++").
 - On Linux, the WebKit and GTK packages listed in [BUILD.md](BUILD.md).
+
+Read the sandbox note below before the first run.
 
 ```bash
 npm install
@@ -272,11 +277,24 @@ On Windows that command works from PowerShell or cmd. Bash is not required
 for the app itself. The verification suites are bash and run under Git Bash
 on Windows.
 
-Do not point a development build at your real SSH keys or your real
-`~/.gitconfig` while experimenting. Debug builds honour `GITSWITCH_HOME` and
-`GITSWITCH_DATA_DIR`. The suites set those, and `HOME`, to a throwaway
-directory before they write anything. Keep that order. Moving it once
-overwrote a real gitconfig. See [scripts/verify/README.md](scripts/verify/README.md).
+A development build is not sandboxed. Like the installed app, it uses your
+real `~/.ssh` (the SSH Keys page can generate and delete keys there) and
+writes git's global config: `.gitconfig` in the folder git calls home
+(`HOME`, then on Windows `HOMEDRIVE`+`HOMEPATH`, then `USERPROFILE`). It keeps
+GitHub sign-ins in the system's credential store under the service
+`com.gitswitch.app`, the same entries an installed copy uses. It shares an
+installed copy's profile store too, and rewrites files there as soon as it
+starts. Setting only `GITSWITCH_HOME` and `GITSWITCH_DATA_DIR` moves neither
+the gitconfig nor the sign-ins. Use a throwaway OS user account or a virtual
+machine, or follow
+[Sandbox the development build](CONTRIBUTING.md#sandbox-the-development-build),
+which sets `HOME`, `GITSWITCH_HOME`, `GITSWITCH_DATA_DIR`,
+`GITSWITCH_TOKEN_DIR`, and a few more together, and lists what still acts on
+the real machine (the GitHub CLI's sign-in, the push lock, the Uninstall
+tab). The suites point `HOME` at a
+throwaway directory first, then the rest, before they write anything. Keep
+that order. Moving it once overwrote a real gitconfig. See
+[scripts/verify/README.md](scripts/verify/README.md).
 
 ## Building from source
 
@@ -303,10 +321,16 @@ update installed copies cannot verify.
 ## Testing
 
 ```bash
-cd src-tauri && cargo test --workspace
+cargo run --manifest-path src-tauri/Cargo.toml -p gitswitch-sidecars -- debug
+(cd src-tauri && cargo test --workspace)
 npm run test:lib
-cd vscode-extension && npm ci && npx tsc -p . && node out/test/resolve.test.js && node out/test/gitrun.test.js
+(cd vscode-extension && npm ci && npx tsc -p . && node out/test/resolve.test.js && node out/test/gitrun.test.js)
 ```
+
+Run them from the repository root. The first line builds the sidecars (the
+lock helper and the terminal's git guard) into `src-tauri/binaries/`. The
+app's build script (tauri-build) refuses to compile without them.
+`npm run tauri dev` runs the same command before it starts.
 
 `npm run test:lib` checks path joining and timestamp formatting. It does not
 launch the app and does not read your home directory.
@@ -415,8 +439,7 @@ Bhardwaj.
 
 Dependencies are not relicensed. Their copyright notices and licence texts
 stay with those packages (`package-lock.json`, `Cargo.lock`, and the notices
-inside `node_modules` after install). Nothing in this change removes a
-third-party notice.
+inside `node_modules` after install).
 
 The VS Code extension is under the same licence. Its package includes
 `vscode-extension/LICENSE`, which is the same text.

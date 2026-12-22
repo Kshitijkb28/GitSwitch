@@ -9,11 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-On `fix/netspeed-bar-reset`, not in a release:
-
-- The Windows taskbar speed bar stays put after "Put it back beside the clock".
-
-- The project is licensed under MIT, copyright 2026 Kshitij Bhardwaj. See `LICENSE`.
+- The Windows taskbar speed bar stays put after "Put it back beside the clock": it no longer slides left and right as the gap beside the clock opens and closes, and a drag that is still being saved cannot undo the reset. The floating bar no longer steps left and right when the button is clicked again.
+- The speed bar's thread never waits on the settings lock, and "Put it back" is tried again when the redraw fails.
+- The terminal drawer and the Repositories page say "this computer" instead of "this Mac" on every system.
+- A "Skip to content" link and a visible outline for keyboard focus. Fields that draw their own focus ring do not get a second one.
+- Tests: a `~/.gitconfig` backup is checked to be a byte copy, with only the newest five kept, and the frontend library helpers have a small runner (`npm run test:lib`) that CI runs. `esbuild`, which that runner calls, is now a direct dev dependency.
+- The project is licensed under MIT, copyright 2026 Kshitij Bhardwaj. See `LICENSE`. The VS Code extension package includes the licence and an icon.
+- The README is a short introduction, and the full feature list is in `docs/FEATURES.md`. Added a contributor guide, a code of conduct, security and support pages, a roadmap, `docs/ARCHITECTURE.md`, screenshots, issue and pull request templates, and unsubmitted WinGet, Scoop and Homebrew drafts in `packaging/`.
+- Dependabot groups minor and patch updates, and keeps react, react-dom and their types in one pull request. It no longer proposes Tauri minor or major updates (Tauri's npm packages and crates move together, by hand), TypeScript minor or major updates, or majors of `@types/vscode`, the extension's `@types/node` and `puppeteer-core`. CI runs once per Dependabot update instead of twice.
+- Dependency updates: serde_json 1.0.157, uuid 1.29.3, sha2 0.11.3, react-router-dom 7.18.8, @tailwindcss/vite 4.3.5, and a newer pin of the `dtolnay/rust-toolchain` action.
+- A hands-on DevOps learning lab in `devops/`: ten lessons, from what DevOps is and Linux basics to Terraform and Ansible, built around a small GitSwitch download site, with its own GitHub Actions workflow.
 
 ## [0.2.4] — 2026-12-01
 
@@ -24,9 +29,11 @@ Memory and CPU come from each system's own tools.
 
 ## [0.2.3] — 2026-11-30
 
-History: the branch list and the commit list each scroll inside their own box.
-Tagged. There is no separate GitHub release named v0.2.3 in the release list
-returned on 2026-12-22; the tag exists.
+Published release. History: the branch list and the commit list each scroll
+inside their own box, as tall as the window, instead of the whole page
+scrolling. The commit list keeps its filters at the top and Previous / Next at
+the bottom, and both boxes stop above the terminal drawer when it is open.
+Narrow windows, where the boxes sit one above the other, scroll as before.
 
 ## [0.2.2] — 2026-11-30
 
@@ -78,7 +85,7 @@ AppImage, and `.rpm` were not in that release. They are in 0.2.0 and later.
 
 [Unreleased]: https://github.com/Kshitijkb28/GitSwitch/compare/v0.2.4...HEAD
 [0.2.4]: https://github.com/Kshitijkb28/GitSwitch/releases/tag/v0.2.4
-[0.2.3]: https://github.com/Kshitijkb28/GitSwitch/compare/v0.2.2...v0.2.3
+[0.2.3]: https://github.com/Kshitijkb28/GitSwitch/releases/tag/v0.2.3
 [0.2.2]: https://github.com/Kshitijkb28/GitSwitch/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Kshitijkb28/GitSwitch/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Kshitijkb28/GitSwitch/releases/tag/v0.2.0
