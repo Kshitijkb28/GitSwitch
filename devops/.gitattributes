@@ -1,0 +1,4 @@
+# Everything in the lab runs on Linux (containers, Ubuntu in WSL, CI runners),
+# so its files keep LF line endings even in a Windows checkout (lesson 1, Part 3).
+* text=auto eol=lf
+*.png binary

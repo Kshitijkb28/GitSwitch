@@ -1,0 +1,20 @@
+# The repository is public: passwords, keys, state and build output stay on your PC.
+
+# Passwords the start scripts generate (Jenkins)
+.env
+
+# Terraform: downloaded providers, and state (which holds the lab's private key)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Written by Terraform for Ansible
+09-terraform-ansible/ansible/inventory.ini
+
+# The site when built by hand with build-site.sh
+site/out/
+
+# Python's compiled files
+__pycache__/

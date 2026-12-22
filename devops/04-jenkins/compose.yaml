@@ -1,0 +1,31 @@
+# Jenkins for the lab (lesson 4). Start it with `bash start.sh`: the first
+# time, it makes the admin password (in .env, never committed).
+#
+#   bash start.sh               build, start, print the address and password
+#   docker compose logs -f      Jenkins' own log
+#   docker compose stop         stop it (keeps jobs and builds)
+#   docker compose down -v      remove it, with every job and build
+name: gitswitch-jenkins
+services:
+  jenkins:
+    build: .
+    image: gitswitch-jenkins:local
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?run start.sh first, it makes .env}
+    # The docker command inside needs the group that owns the Docker socket.
+    group_add:
+      - "${DOCKER_GID:?run start.sh first, it makes .env}"
+    volumes:
+      # Jobs, builds and workspaces survive restarts in this volume.
+      - jenkins-home:/var/jenkins_home
+      # Lends Jenkins your Docker: pipelines build and run images on it.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The lab folder (devops/), read-only: the Jenkinsfile and the site's source.
+      - ..:/lab:ro
+networks:
+  default:
+    name: gitswitch-jenkins
+volumes:
+  jenkins-home:
