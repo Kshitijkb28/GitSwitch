@@ -1,0 +1,26 @@
+{
+  "version": "0.2.4",
+  "description": "Switch git identities automatically, per folder.",
+  "homepage": "https://github.com/Kshitijkb28/GitSwitch",
+  "license": "MIT",
+  "notes": "Draft bucket manifest. Not submitted. The installer is unsigned. SmartScreen asks once. Project licence is MIT.",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Kshitijkb28/GitSwitch/releases/download/v0.2.4/GitSwitch_0.2.4_x64-setup.exe",
+      "hash": "abb707a845befd138903dc2d9055d6822fe4a24a13df4b75f5539d22e003641d"
+    }
+  },
+  "installer": {
+    "args": ["/S"]
+  },
+  "checkver": {
+    "github": "https://github.com/Kshitijkb28/GitSwitch"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/Kshitijkb28/GitSwitch/releases/download/v$version/GitSwitch_$version_x64-setup.exe"
+      }
+    }
+  }
+}

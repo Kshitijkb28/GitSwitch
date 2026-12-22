@@ -1,0 +1,26 @@
+name: Documentation
+description: A doc, comment, or message that is wrong, missing, or unclear
+title: "[Docs] "
+labels:
+  - documentation
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page or file
+      placeholder: README.md
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested wording
+      description: Optional. Do not invent a feature in the suggested text.
+    validations:
+      required: false

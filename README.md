@@ -1,393 +1,426 @@
 # GitSwitch
 
-Switch git identities **automatically, per folder**. Map each directory to a
-GitHub account once — every repo inside commits and pushes as the right
-identity, with the right SSH key, forever. No more wrong-account commits.
+[![GitHub stars](https://img.shields.io/github/stars/Kshitijkb28/GitSwitch?style=flat)](https://github.com/Kshitijkb28/GitSwitch/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/Kshitijkb28/GitSwitch?style=flat)](https://github.com/Kshitijkb28/GitSwitch/forks)
+[![Latest release](https://img.shields.io/github/v/release/Kshitijkb28/GitSwitch)](https://github.com/Kshitijkb28/GitSwitch/releases/latest)
+[![Release downloads](https://img.shields.io/github/downloads/Kshitijkb28/GitSwitch/total)](https://github.com/Kshitijkb28/GitSwitch/releases)
+[![Open issues](https://img.shields.io/github/issues/Kshitijkb28/GitSwitch)](https://github.com/Kshitijkb28/GitSwitch/issues)
+[![Build](https://github.com/Kshitijkb28/GitSwitch/actions/workflows/build.yml/badge.svg)](https://github.com/Kshitijkb28/GitSwitch/actions/workflows/build.yml)
+[![Licence: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Built with **Tauri v2** (Rust) + **React** + **Tailwind**. Runs on macOS,
-Windows, and Linux.
+<p align="center">
+  <img src="src-tauri/icons/128x128.png" width="96" height="96" alt="GitSwitch icon">
+</p>
 
-## How it works
+Switch git identities **automatically, per folder**. Map a directory to a
+GitHub account once. Every repository inside it commits and pushes as that
+identity, with that SSH key, without a manual switch.
 
-GitSwitch manages a clearly-marked section of your `~/.gitconfig` using git's
-native [`includeIf "gitdir:..."`](https://git-scm.com/docs/git-config#_conditional_includes)
-mechanism:
+Built with **Tauri v2** (Rust) and **React**. Desktop installers are published
+for macOS, Windows, and Linux. A companion VS Code extension reads the same
+profile store.
 
-- Each **profile** = a git identity (name + email) + an SSH key + a set of folders.
-- Repos inside a profile's folders automatically use that profile's identity
-  and SSH key (`core.sshCommand` with `IdentitiesOnly=yes`).
-- The **default** profile covers everything else.
-- A timestamped backup of `~/.gitconfig` is taken before every change (newest 5 kept).
+The long description of what the app already does is in
+[docs/FEATURES.md](docs/FEATURES.md). This page is the introduction.
 
-Because each SSH key is registered to exactly one GitHub account, pushes
-authenticate as the right account per folder — as long as remotes use SSH
-(`git@github.com:...`). The app includes a one-click **"Convert repos to SSH"**
-for folders that still use HTTPS.
+## The problem
 
-## Features
+People who keep more than one GitHub account on one computer eventually commit
+as the wrong one. A work laptop also holds a personal clone. An agent opens a
+second copy of a repository. `git config --global` has room for one name and
+one email, and `~/.ssh/config` often pins a single key for `github.com`. The
+push then authenticates as whichever key SSH tried first, which is not always
+the account that owns the repository.
 
-- **A terminal, and a record of what the app ran, in a drawer on every page.** `Ctrl`/`Cmd` + `` ` `` opens a
-  real shell in the repository you have selected, and it stays open while you
-  move between pages. It is the same shell you would open yourself, with the
-  same account, SSH key and push block, because those live in your git config
-  rather than in this app — so a blocked repository refuses a push here exactly
-  as it does in Terminal. On top of that, `git` inside this drawer refuses a
-  force push, `--no-verify`, and a push that would skip the system config where
-  a push lock lives. Those three are guard-rails against a slip, not a barrier:
-  an absolute path to git or a changed `PATH` steps around them, and the drawer
-  says so rather than pretending otherwise. The header shows whether *this*
-  repository can be pushed at all, so a block is known before a push is typed.
-  Beside the shell is **Activity**: every git command GitSwitch itself ran, with
-  the exact command, its exit code, how long it took and what git said. Routine
-  reads are hidden by default because they are most of it. Anything that looks
-  like a credential — a token in a pasted clone URL, the same URL quoted back in
-  an error, an `Authorization` header — is replaced with `***` before it is
-  stored, not before it is shown.
-- **Every dropdown searches.** A list longer than three entries gets a filter
-  box of its own: type to narrow it, arrow keys to move, Enter to choose. It
-  matches the hidden value as well as the label, so two clones with the same
-  name are told apart by their path. Long lists are rendered fifty rows at a
-  time and grow as you scroll, so a few hundred repositories open instantly.
-- **Ports** — every port something is listening on, with the process that holds
-  it, the folder it runs from, and the repository and profile that folder belongs
-  to. Two copies of one project collide through what one of them left running —
-  a dev server, a database, a Compose project — and an AI agent in the other copy
-  then finds "something already on this port"; here the person sees which copy it
-  was and stops the right one. **Stop** asks first and sends the polite signal to
-  the whole process group (a dev server's children go with it); a process that
-  ignores it gets **Force stop**. A port published by Docker is stopped through
-  Docker (its container, or its whole Compose project), never by ending Docker
-  Desktop's own process, which is what holds the socket. What may not be stopped
-  from here is named with the reason: root's processes (with the `sudo kill` to
-  run), the system's own, GitSwitch itself and the drawer's shell. On macOS the
-  listing is `lsof` + `netstat` + `ps`; on Linux `ss` + `/proc`; on Windows one
-  PowerShell query — the Linux and Windows listings are unit-tested against their
-  documented formats and have not yet been seen by a person.
-- **Workspaces** — a repository cloned twice (to work in both with AI agents,
-  say) gets a separate identity per copy: an eight-character id kept in the
-  copy's own `.git/config` (a rename or move keeps it; nothing is pushed), a
-  port offset (the older copy keeps 0, the next takes 100, and so on — or change
-  it on the Repository page, where the workspace line also counts what listens
-  from this copy and links to those ports), and — for every copy but the first
-  — a Compose project name of its own,
-  so the first copy's containers and volumes keep their names. The terminal
-  drawer exports them (`GITSWITCH_WORKSPACE`, `GITSWITCH_WORKSPACE_PATH`,
-  `GITSWITCH_WORKSPACE_NAME`, `GITSWITCH_PORT_OFFSET`, and `COMPOSE_PROJECT_NAME`
-  only for a later copy) and prints one dim line saying what the shell got, so
-  a dev server or agent started there can take `$GITSWITCH_PORT_OFFSET` into
-  account and `docker compose up` lands in this copy's own project. The
-  Repository page names the other copies with their branch and changes, and
-  warns when two copies have the same branch checked out with uncommitted
-  changes in both — commits made in both diverge, and the second push is
-  refused. GitSwitch only tells you about the other copy — it never switches a
-  branch, edits a port in your project, or renames containers that are already
-  running. Those are your decisions. A `docker compose up` from your own
-  Terminal in a later copy still uses Compose's default name: the page shows
-  the `export COMPOSE_PROJECT_NAME=…` to paste. A linked worktree is a
-  workspace of its own; a submodule belongs to its superproject's.
-- **Doctor** — one click finds the things that silently send commits to the
-  wrong account: an `~/.ssh/config` block pinning one key for github.com, SSH
-  keys not registered on any account, hand-written `includeIf` rules fighting
-  the managed ones, HTTPS remotes (and **tokens embedded in remote URLs**),
-  passphrase-protected keys, and missing folders. Most findings come with a
-  one-click fix.
-- **Profiles** — create/edit identities, assign folders with a native folder
-  picker. A folder can belong to only one profile (auto-deduplicated).
-- **Auto Assign** — scan a folder tree, check which of your GitHub accounts
-  actually has access to each repo, and map them to the right profile. While
-  it searches it shows the folder it is in (with Stop); each repository shows
-  its path, and one a profile already holds says so — "Already in Work
-  (work-me)", or where Apply would move it.
-- **Find repositories** (on the Repository page) — finds the clones on this
-  computer that no profile's folders hold, which the page therefore does not
-  list: under your home folder, the Clone page's and Auto Assign's folders, the
-  folders beside your profile folders and any place you add. It passes over
-  hidden, media and package folders and network drives, and does not follow
-  links. It asks GitHub which of your accounts can reach each clone and
-  proposes the profile whose account can. Tick the ones to add (select all,
-  only the clear matches, filter, search, one profile for all the ticked ones,
-  hide the ones you never want offered) and add them in one click, or let the
-  clear matches be added straight away. Undo takes them off again. The clones
-  it finds that a profile already holds are listed too, with that profile and
-  its account.
-- **Pull requests** (a sidebar page, and the **GitHub** tab on the Repository
-  page) — your account's repositories, each with how many pull requests are
-  open, ask you for a review or are yours; pick one to see its pull requests:
-  everyone's, or created by you, asking your review, assigned to you or
-  involving you — open, merged, closed or all, with Refresh. Open one to read its files with their diffs, its
-  commits, checks and reviews; approve, ask for changes or comment; and merge
-  it (merge commit, squash or rebase) with the commit you reviewed — if someone
-  pushed since, GitHub refuses and nothing unreviewed is merged — optionally
-  deleting its branch. The GitHub tab also lists the repository's
-  collaborators and pending invitations, invites someone by username with a
-  role, and removes access. You act as one of your accounts (the profile's own
-  by default); its token never leaves the app's Rust side.
-- **Uninstall** (a sidebar page) — the apps on this computer: `.app` bundles
-  on macOS (App Store and Homebrew ones marked), the programs in "Installed
-  apps" and the Store apps on Windows, and on Ubuntu the apps in the menu
-  (.deb, Snap, Flatpak, AppImage) or every package. Uninstalling one goes step
-  by step: what will happen (the exact command on Windows and Ubuntu, and on
-  Ubuntu every other package apt would remove with it), then the app goes —
-  to the Trash on macOS, by its own uninstaller on Windows, by dpkg / snap /
-  flatpak on Ubuntu. Only once it is really gone does GitSwitch look for what
-  it left behind, and only in the places apps keep their data, only by its
-  exact id or name — never another app's folder, a sibling product's
-  (`…Chrome.canary`), a shared vendor folder, a generic name or anything
-  reached through a link. Sure ones are ticked, maybes are not; ticked ones go
-  to the Trash / Recycle Bin, each checked again first. What needs the
-  administrator is listed with its command, never deleted by GitSwitch. On
-  Windows the registry (your own HKCU settings) is an option, with a `.reg`
-  backup. GitSwitch itself and what it needs (git, its web view) are not
-  removed from here — **Settings › Uninstall GitSwitch** takes back
-  everything GitSwitch set up (its `~/.gitconfig` block, the guards and push
-  blocks in your repositories, the push locks behind the administrator prompt,
-  its sign-ins) and then removes the app, keeping your SSH keys and
-  repositories.
-- **Clone** — clone over SSH as the right account. The destination folder's
-  profile decides the key, or pick one with **Clone as** (the new folder is then
-  added to that profile). Downloads submodules with the same result as
-  `git clone --recurse-submodules`, downloads Git LFS content (a clone without
-  it looks complete but every large file is a pointer stub; the option is on
-  by default and the result says what state the large files are in either
-  way), notices when the repo is already cloned
-  (and can switch an HTTPS clone to the SSH link), and explains refusals —
-  unregistered key, missing org SSO authorization, or an organization that
-  requires SSH certificates (`org-<id>@github.com` links). A **sparse** mode
-  clones metadata only and lets you tick just the folders you need.
-- **Repositories** — every repository your signed-in GitHub accounts can reach
-  (owned, collaborator and organization), with search, filters and paging.
-  Each one can be cloned in a click — straight into the Clone page with the
-  right link and a suggested profile — or opened if it's already on disk.
-  The first ten repositories appear as soon as GitHub answers; the rest load in
-  the background (a "loading more" note shows until they are all in), and
-  switching accounts clears the previous account's list at once.
-- **Changes** — the everyday git loop, without leaving the app: see every
-  changed file with its real diff, stage and unstage individual files, discard
-  (with an explicit confirmation naming what gets deleted), commit as the
-  folder's own identity, pull, push and update submodules. Pull offers all
-  three strategies — fast-forward, merge, rebase — each with a sentence saying
-  what it will do to *your* commits before it runs, because `git pull` alone
-  behaves differently depending on settings you may not know you have. Nothing
-  is forced and nothing is bypassed: no `--force`, no `--no-verify`, no
-  amending a commit that is already pushed, and conflicts are surfaced for you
-  to resolve rather than resolved behind your back. Long operations keep
-  running while you browse other pages.
-  - **Submodules** are listed from `git ls-files` plus `.gitmodules` — never
-    `git submodule status`, which aborts on the first gitlink missing from
-    `.gitmodules` and hides every other one. Each shows where it moved from and
-    to, what is dirty inside it, and whether git can fetch it at all; clicking
-    one opens it as its own repository.
-  - **Sync — the latest from upstream, your commits on top.** For anyone who
-    works on a branch that also receives other people's commits, in a
-    repository with or without submodules. *Assess* fetches and shows exactly
-    what would happen: how many of your commits are replayed on top of how many
-    incoming ones, which submodules are rebased (onto the commit upstream
-    records for them — never their remote's tip), which are fast-forwarded,
-    which are left alone, and every reason the sync would refuse (a submodule
-    checked out at a commit your branch does not record, two of your commits
-    moving one submodule pointer, an upstream pointer nobody can fetch…). *Sync
-    now* runs it: a backup branch in every repository it touches first, your
-    uncommitted changes stashed and put back (or the sync refuses, if you turn
-    that off), the superproject rebased with git's own behaviour pinned so
-    `rebase.updateRefs` or `submodule.recurse` in your config cannot change the
-    result, each submodule your commits move rebased when the superproject
-    stops on its pointer, and the rest aligned afterwards. A conflict pauses it
-    where the conflict is — resolve on the Changes page, then *Continue sync*;
-    *Abort sync* puts the superproject **and** the rebased submodules back,
-    which `git rebase --abort` alone would not. Commits upstream already
-    contains are dropped and named; submodules checked out ahead of what the
-    branch records are named, with one button to record them. Nothing is
-    pushed — ever.
-  - **Git LFS**: a clone made without git-lfs (or with `GIT_LFS_SKIP_SMUDGE`)
-    looks complete but every large file is a pointer stub, and `git status`
-    never says so. The Changes page counts the stubs and offers `git lfs pull`,
-    setting the repository's LFS filters up first when they were never
-    configured — the state in which `git lfs pull` exits 0 and downloads
-    nothing. **Browse files…** opens the whole list folder by folder, with
-    each file's real size shown before anything is downloaded, and downloads
-    one file, one folder or any selection of them — `git lfs fetch --include`
-    brings the objects, `git lfs checkout` writes them out. Both read their
-    arguments as patterns, so each path is escaped to match only itself: a file
-    really called `shot*1.bin` downloads that file and not its neighbours. A
-    running download reports the file and the bytes it is on, and a failure
-    names what is still missing rather than reporting success next time round.
-  - **Inside submodules.** Every populated submodule gets its own section on
-    the page — its conflicts, staged, unstaged and new files, with the same
-    stage / unstage / discard / diff actions and its own commit box committing
-    as the submodule's identity. Commit inside, then record the pointer in the
-    superproject with one click. The parent's gitlink row jumps to the section.
-  - **Branches.** Switch, create (from the current branch, another one, or the
-    commit you are looking at), rename and delete from the page. A switch that
-    would overwrite uncommitted changes is refused with the files named; a
-    branch whose commits no other branch holds is only deleted after you
-    confirm, and the result prints the command that brings it back.
-  - **Tidy up.** *Undo last commit* (its changes come back staged; refused
-    when the commit is already on the remote — revert it instead), *Stash
-    changes* (with or without new files; never ignored ones), *Reset to
-    upstream* (your unpushed commits leave the branch, a
-    `gitswitch-before-reset-<time>` branch keeps them, and the undo command is
-    printed), *Discard everything* (optionally deleting new files, optionally
-    stashing first). Nothing that is already on the upstream is ever dropped:
-    that would need a force-push, which GitSwitch never does.
-  - **Stashes.** The list with apply, pop and drop (a dropped stash's id and
-    the `git stash store` command that restores it are shown), each stash's
-    files, and *Restore file* for taking one file back out of a stash — the
-    recovery a failed autostash needs. A stash or autostash that cannot be
-    re-applied leaves ordinary conflicts, and the page says where they came
-    from.
-  - **Conflicts.** *Keep mine* / *Take theirs* per file or for all, with both
-    sides named in your words — during a rebase git's "ours" is the upstream
-    and "theirs" is your commit, and the buttons map that for you.
-  - **Pull with rebase on a dirty tree.** Rebase pulls still refuse a dirty
-    tree by default; turn on *Stash my changes around the rebase* and git's
-    autostash is used, with a re-apply that conflicts reported as such rather
-    than hidden.
-- **Push blocking** — per profile *and* per repository. A blocked repo refuses
-  `git push` **in your terminal too**, via two mechanisms with different blind
-  spots: a `pushInsteadOf` rewrite in the repo's own `.git/config` (which
-  `--no-verify` cannot get past) and a `pre-push` hook (which catches remote
-  forms the rewrite can't, and chains any hook already there — Git LFS's, for
-  instance — instead of replacing it). Pull and fetch keep working. The app
-  states plainly what this does *not* stop: it is a guard-rail against
-  accidents, not a lock — anyone with a terminal can turn it off with one git
-  command, a longer `pushInsteadOf` of their own wins (git picks the longest
-  match, in any scope), and `GIT_CONFIG_NOSYSTEM=1` skips it.
-- **Push lock** — the same block, written by a small privileged helper into
-  **administrator-owned, system-wide** git config (`/etc/gitconfig` →
-  `/etc/gitswitch/` on macOS and Linux), so that turning it off — from the app,
-  a terminal, a script or an AI agent — needs the **administrator password**.
-  Every lock and unlock shows the operating system's own prompt; the job is a
-  one-time file whose checksum is part of the approved command, so a cached
-  approval cannot be replayed with different content. A refused push prints an
-  explanation addressed to people and agents ("Do not work around this; ask the
-  owner to unlock it, which requires their administrator password") and never a
-  command that would disable it. The repository's own flag, rewrite and hook
-  become mirrors the app re-applies whenever they are removed, with an event
-  log; the helper keeps an administrator-only audit log. Doctor checks every
-  layer. What it does **not** stop, stated in the app: a user of the account
-  who deliberately sets `GIT_CONFIG_NOSYSTEM=1`, gives the remote an explicit
-  `pushurl`, supplies their own `git-remote-gitswitch-push-blocked`, uses another
-  git binary, or copies the repository elsewhere — git's own manual says the
-  system scope is protected *by* the environment, not *against* the user. The
-  lock is purely local; nothing is sent to or configured on GitHub. To remove
-  everything by hand as an administrator:
-  `sudo /Library/PrivilegedHelperTools/com.gitswitch.lock-helper --uninstall-all`
-  (Linux: `sudo /usr/local/lib/gitswitch/lock-helper --uninstall-all`; Windows,
-  elevated: `C:\ProgramData\GitSwitch\lock\bin\gitswitch-lock-helper.exe --uninstall-all`).
-  Dragging the app to the Trash does not run that.
+Fixing it by hand means remembering `includeIf`, `core.sshCommand`,
+`IdentitiesOnly`, and a backup of `~/.gitconfig` before every edit. One
+backslash in a Windows path makes the whole file unreadable to git.
 
-  | | macOS | Linux | Windows |
-  |---|---|---|---|
-  | Where the rule lives | `/etc/gitconfig` → `/etc/gitswitch/` (root:wheel) | `/etc/gitconfig` → `/etc/gitswitch/` (root:root) | `<Git for Windows>\etc\gitconfig` → `C:\ProgramData\GitSwitch\lock` (Administrators-only DACL) |
-  | The prompt | macOS administrator name + password (`osascript`) | polkit agent password; `sudo -A` or the exact `sudo` command over ssh | UAC: a consent click on an administrator account, a password on a standard one (Doctor says which) |
-  | Proven by | `scripts/verify/lock.sh` (test root) on every push, the real helper as root on the macOS runner, and the manual checklist for the dialog | the real helper as root on the Ubuntu runner | the real helper elevated on the Windows runner (UAC is off there, so the dialog itself is a manual check) |
-- **History** — browse branches (local/remote, ahead/behind), paginated commit
-  history with a real commit graph (lanes, forks and merges drawn the way
-  `git log --graph` does), per-commit detail with files changed and signature
-  status, message search, a **GitHub account filter** (narrow the repo list to
-  one profile, and optionally show only that identity's commits), and a merge
-  panel showing which branches already contain the one you're looking at.
-  **Fetch** shows where your branch and its remote each point and which
-  commits you haven't pulled yet — it never merges or touches your working
-  tree, and verifies that before reporting success.
-  - **Go to commit.** Paste a commit id, short id or ref to open it. Every
-    commit's detail offers: *Go back to this commit* — look at it (detached),
-    or move the branch there keeping the later changes unstaged, staged, or
-    dropping them (a backup branch first, the undo command afterwards); *Start
-    a branch here*; *Undo this commit* (a revert, with the side to keep when it
-    is a merge); *Cherry-pick onto* the current branch; *Copy hash*; and the
-    line diff of every file it touched. A reset that would drop commits already
-    on the upstream is refused and the alternatives are offered instead.
-    Anything that ends in a conflict hands you to the Changes page.
-  - **Fetch vs Check GitHub.** *Fetch* runs `git fetch` in the folder: it
-    updates your copy of the remote branches (`origin/*`) and nothing else —
-    your branch, your files and your unpushed commits stay put, nothing is
-    merged. *Check GitHub* asks the remote where the branch is without
-    downloading anything at all (no objects, no remote refs, not even
-    `FETCH_HEAD`), says how many commits are new since your last fetch when
-    that can be known (the objects are already here, or a signed-in GitHub
-    account can answer), and offers *Fetch now*.
-  - **Submodules.** A repository's populated submodules are listed as chips
-    with their own ahead/behind; pick one and the page browses that submodule
-    (branches, commits, Fetch and every commit action belong to it) until you
-    go back to the repository. Fetch on the repository itself updates its
-    remote branches only; git fetches submodules on demand.
-- **Commit Audit** — finds commits authored with the wrong identity, rewrites the
-  ones you haven't pushed (keeping a backup branch, never touching published
-  history), and can install a `pre-commit` guard that blocks future mistakes.
-- **Commit signing** — per profile, turn on SSH signing (`gpg.format=ssh`) for
-  GitHub's *Verified* badge. GitSwitch keeps `~/.ssh/allowed_signers` in sync
-  automatically, which is the step that's easy to get wrong by hand.
-- **SSH key wizard** — generate Ed25519 keys, register them on a GitHub account
-  in one click (via `gh`), test the connection, delete old keys.
-- **GitHub sign-in** — device-flow OAuth *and* instant sign-in via your
-  existing GitHub CLI (`gh`) logins; autofill profile name/email from an account.
-  The page shows which login `gh` itself uses (the one git's HTTPS credential
-  helper acts as) and can make another one active — `gh auth switch`, without a
-  terminal. GitSwitch's own reads always name their account.
-- **Tray icon**, toast feedback, and a Settings view of the managed gitconfig.
-  Pages remember where you were (selected repo, branch, filters) between visits.
+## Why GitSwitch exists
 
-## VS Code extension
+GitSwitch writes that configuration for you, in a marked block, and leaves the
+rest of your git config alone. A profile is a name, an email, an SSH key, and
+the folders (or remote URL patterns) that should use them. Git's own
+[`includeIf`](https://git-scm.com/docs/git-config#_conditional_includes)
+applies the profile. Because the rule lives in git config, a terminal, an
+editor, and the app agree.
 
-`vscode-extension/` is a companion extension that surfaces the active identity
-where you actually commit — a status-bar readout, an amber warning when a repo's
-git identity doesn't match its GitSwitch profile, and a fetch-only "what's
-incoming" check.
+It is a guard-rail against accidents, not a lock you cannot turn off. The app
+says so, including for the optional administrator-owned push lock. Details are
+in [docs/FEATURES.md](docs/FEATURES.md).
 
-It reads the same `profiles.json` this app writes rather than reimplementing
-anything, so the two can't drift apart.
+## Key features
 
-Install it from the `.vsix` attached to each GitHub release (also kept as the
-`gitswitch-vscode` artifact of every CI run):
+- Per-folder and per-remote git identity, with `IdentitiesOnly=yes` when a profile has an SSH key.
+- A timestamped backup of `~/.gitconfig` before each managed change (newest five kept).
+- Doctor checks for the mistakes that send a commit to the wrong account, with a fix for most of them.
+- Everyday git on the Repository page: diffs, stage, commit, pull, push, submodules, stashes, branches, history, and conflicts. No `--force` and no `--no-verify`.
+- Push blocking per profile and per repository, including from your own terminal, plus an optional administrator-owned push lock.
+- GitHub sign-in (device flow or the existing `gh` login), pull requests, collaborators, clone, and publish.
+- SSH key wizard (Ed25519), commit signing with SSH, and commit audit for unpushed commits made as the wrong identity.
+- Workspaces for two clones of one project, a Ports page, a net-speed readout, and an in-app terminal.
+- A VS Code extension that shows the identity for the folder you have open and warns when it does not match the profile.
 
-```bash
-code --install-extension gitswitch-<version>.vsix   # or Extensions → ⋯ → Install from VSIX…
-```
+Use cases that follow from those features:
 
-Or build it from source — `npm run package` compiles it first:
+- A work folder and a personal folder on the same machine, each committing as its own account.
+- An organization repository that should always use the work key, even if the clone is not under the work folder (a remote URL rule).
+- Two checkouts of one project, for example so two agents can work at once, without sharing a Compose project name or a dev-server port.
+- Finding a listening port and the checkout that started it, then stopping that process rather than the other copy.
+- Noticing, before the commit, that this repository would be authored as the wrong email.
 
-```bash
-cd vscode-extension && npm ci && npm run package
-```
+## Supported operating systems
+
+| System | Installer in the GitHub release | Notes |
+| --- | --- | --- |
+| macOS | `GitSwitch_<version>_universal.dmg` | Apple Silicon and Intel, from 0.2.0. Sealed, not notarized. |
+| Windows | `GitSwitch_<version>_x64-setup.exe` and `GitSwitch_<version>_x64_en-US.msi` | x64. Unsigned. SmartScreen asks once. |
+| Linux | `.deb`, `.rpm`, and `.AppImage` | amd64 packages from CI. The 0.1.0 notes said the `.deb` had been installed in a clean Ubuntu 22.04 container and had not yet been run by a person on Linux. Later releases publish the same three Linux formats. |
+
+GitSwitch drives the system's own git, ssh, and (optionally) `gh`. It does not
+bundle them.
+
+Runtime requirements:
+
+- **git**
+- **ssh** and **ssh-keygen** (preinstalled on macOS, Linux, and Windows 10/11 OpenSSH Client)
+- **gh**, the [GitHub CLI](https://cli.github.com), only for one-click key registration, CLI sign-in, and autofill
+
+The Ports page's Linux and Windows listings are unit-tested against their
+documented command output and exercised in CI. The verification notes say they
+have not yet been seen green by a person outside that. The macOS listing runs
+against the live tools in the ports suite.
 
 ## Install
 
-Download the installer for your OS from the GitHub **Releases** page. The
-builds are not notarized by Apple or signed for Microsoft, so the first open
-needs one extra step on macOS and Windows — see
-[First open on macOS](BUILD.md#first-open-on-macos) and
-[Installing on Windows](BUILD.md#installing).
+Download the file for your system from the
+[latest release](https://github.com/Kshitijkb28/GitSwitch/releases/latest).
+Current version in the source tree: **0.2.4**.
 
-## Requirements
+The builds are not notarized by Apple and not signed for Microsoft. The first
+open needs one extra step. [BUILD.md](BUILD.md) has the full install and build
+guide.
 
-- **macOS:** the first time, macOS asks to confirm opening an app that is not
-  notarized — see [First open on macOS](BUILD.md#first-open-on-macos).
-- **git** (required)
-- **ssh / ssh-keygen** (preinstalled on macOS, Linux, Windows 10+)
-- **gh** — the [GitHub CLI](https://cli.github.com) (optional; powers the
-  one-click key registration, CLI sign-in, and autofill)
+### Windows
+
+1. Download `GitSwitch_0.2.4_x64-setup.exe` or `GitSwitch_0.2.4_x64_en-US.msi`.
+2. SmartScreen says **"Windows protected your PC"** because the installer is unsigned. Choose **More info → Run anyway**.
+3. Install git from [git-scm.com](https://git-scm.com/download/win) if it is not already there. Git for Windows supplies the shell that runs the commit-guard hook.
+
+Checksums for 0.2.4 are in that release's `SHA256SUMS.txt`.
+
+### Linux
+
+Debian or Ubuntu:
+
+```bash
+sudo apt install ./GitSwitch_0.2.4_amd64.deb
+```
+
+`apt` pulls in the WebKit and GTK libraries. `dpkg -i` does not.
+
+Fedora or RHEL:
+
+```bash
+sudo dnf install ./GitSwitch-0.2.4-1.x86_64.rpm
+```
+
+Any distribution, AppImage:
+
+```bash
+chmod +x GitSwitch_0.2.4_amd64.AppImage
+./GitSwitch_0.2.4_amd64.AppImage
+```
+
+### macOS
+
+1. Open `GitSwitch_0.2.4_universal.dmg` and drag GitSwitch to Applications.
+2. **macOS 15 and later:** open it once and click **Done**, then **System Settings → Privacy & Security**, find "GitSwitch was blocked…", click **Open Anyway**, then **Open**.
+3. **macOS 14 and earlier:** Control-click GitSwitch in Applications → **Open** → **Open**.
+4. If macOS says the app is damaged: `xattr -dr com.apple.quarantine /Applications/GitSwitch.app`, then open it again.
+
+### VS Code extension
+
+The extension is not published to the Visual Studio Marketplace or Open VSX.
+Each GitHub release attaches a `.vsix` (also kept as the `gitswitch-vscode`
+artifact of a CI run):
+
+```bash
+code --install-extension gitswitch-<version>.vsix
+```
+
+For the current release that file is `gitswitch-0.2.4.vsix`.
+
+Or Extensions → ⋯ → **Install from VSIX…**.
+
+It reads the desktop app's `profiles.json` and asks git what identity this
+folder resolved. Without the desktop app you still get the identity readout,
+just no profile comparison. See [vscode-extension/README.md](vscode-extension/README.md).
+
+### Updating
+
+From 0.2.0 onward, an installed copy checks the latest GitHub release and
+offers an update from **Settings**. It installs only a file signed with the
+project's updater key. 0.1.0 does not know that key; install 0.2.x once by
+hand. Windows (all-users), `.deb`, and `.rpm` ask for an administrator while
+installing.
+
+## Quick start
+
+1. Install git, and install GitSwitch from a release (or run it from source, below).
+2. Open **Profiles** and create one identity: a display name, the git name, the git email, and the folders that should use it. One folder belongs to one profile.
+3. Optional: **SSH Keys** generates an Ed25519 key. Registering it on GitHub is done by hand by default. The app does not upload a private key with its own sign-in.
+4. Put a repository in a mapped folder, or clone into one from **Clone**. Remotes should use SSH (`git@github.com:...`) if the profile's key is what should authenticate. **Convert repos to SSH** does that for HTTPS remotes in a mapped folder.
+5. In that repository, `git config user.email` should print the profile's email. A commit from the terminal uses the same identity, because the rule is in git config, not only in the app.
+6. Open **Doctor** if a commit still goes out as the wrong person.
+
+## Configuration
+
+GitSwitch does not replace your `~/.gitconfig`. It rewrites one marked block.
+A change takes a timestamped backup beside that file first
+(`.gitconfig.backup.<timestamp>`, newest five kept). Putting the newest backup
+back is the recovery. Your other lines stay outside the markers.
+
+The block uses git's conditional includes. A nested folder is written after
+its parent, because git's last match wins. Values are written with forward
+slashes. A backslash in a git config value is an escape, and one bad line
+makes every git command fail.
+
+The shape, with example paths that are not a real machine:
+
+```ini
+# >>> GitSwitch managed (DO NOT EDIT) >>>
+[includeIf "gitdir:/home/me/work/"]
+	path = /home/me/.local/share/com.gitswitch.app/gitconfigs/<profile-id>.gitconfig
+
+[includeIf "gitdir:C:/Users/me/personal/"]
+	path = C:/Users/me/AppData/Roaming/com.gitswitch.app/gitconfigs/<profile-id>.gitconfig
+# <<< GitSwitch managed (DO NOT EDIT) <<<
+```
+
+Each profile file sets `user.name`, `user.email`, and, when a key is set,
+`core.sshCommand` to `ssh -i <key> -o IdentitiesOnly=yes`. A remote rule uses
+`includeIf "hasconfig:remote.*.url:..."`. A full glob such as
+`https://gitlab.example.com/team/**` is passed through; GitHub owner and
+repository names are matched without regard to letter case. That is URL
+matching, not a GitLab, Bitbucket, or Azure DevOps integration.
+
+**Settings** shows the managed block. Do not edit the block by hand. Edit the
+profile in the app, which rewrites it and keeps a backup.
+
+## Screenshots
+
+These are the built interface, opened in a browser with synthetic profiles
+(`ada@example.test`, `C:/sandbox/...`). They are not a photograph of an
+installed app, and they do not show a real git config, key, or account.
+There is no VS Code window here: the extension is a status-bar item, and it
+was not launched against a real folder.
+
+| Profiles | New profile | SSH keys |
+| --- | --- | --- |
+| ![Profiles](docs/images/dashboard.png) | ![New profile](docs/images/profile-form.png) | ![SSH keys](docs/images/ssh.png) |
+
+| GitHub accounts | Repositories | Ports | Settings |
+| --- | --- | --- | --- |
+| ![GitHub accounts](docs/images/github-auth.png) | ![Repositories](docs/images/repositories.png) | ![Ports](docs/images/ports.png) | ![Settings](docs/images/settings.png) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph desktop [Desktop app]
+    UI[React UI]
+    CMD[Tauri commands]
+    UI -->|invoke| CMD
+  end
+  CMD --> STORE[profiles.json]
+  CMD --> WRITER[git config writer]
+  WRITER --> HOME["~/.gitconfig marked block"]
+  WRITER --> FILES[per-profile gitconfig files]
+  HOME --> GIT[system git]
+  FILES --> GIT
+  CMD --> GH[GitHub API and gh]
+  EXT[VS Code extension] --> STORE
+  EXT --> GIT
+```
+
+The UI never writes `~/.gitconfig` itself. It calls Rust commands. Those
+commands are the only place that edits the managed block, talks to git, and
+holds GitHub tokens. The extension does not reimplement profile rules. It
+reads `profiles.json` and asks git what it resolved.
+
+A longer map of the crates and the verification suites is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Build and release mechanics are
+in [BUILD.md](BUILD.md).
 
 ## Development
 
+Prerequisites:
+
+- [Rust](https://rustup.rs), stable. This repository pins **1.99.1** in `rust-toolchain.toml`. Rust 1.100 breaks the Tauri build used here; the comment in that file says why.
+- [Node.js](https://nodejs.org) 20 or newer. CI uses Node 20 and `npm ci`.
+- A C++ toolchain on Windows (Visual Studio Build Tools, "Desktop development with C++").
+- On Linux, the WebKit and GTK packages listed in [BUILD.md](BUILD.md).
+
 ```bash
 npm install
-npm run tauri dev     # run the full app from source (hot reload)
+npm run tauri dev
 ```
 
-## Building installers
+`npm run tauri dev` builds the sidecars and starts the app with hot reload.
+On Windows that command works from PowerShell or cmd. Bash is not required
+for the app itself. The verification suites are bash and run under Git Bash
+on Windows.
 
-See **[BUILD.md](BUILD.md)** for per-OS builds, the Docker-based Linux build,
-and the CI workflow that produces macOS/Windows/Linux installers from a git tag.
+Do not point a development build at your real SSH keys or your real
+`~/.gitconfig` while experimenting. Debug builds honour `GITSWITCH_HOME` and
+`GITSWITCH_DATA_DIR`. The suites set those, and `HOME`, to a throwaway
+directory before they write anything. Keep that order. Moving it once
+overwrote a real gitconfig. See [scripts/verify/README.md](scripts/verify/README.md).
+
+## Building from source
 
 ```bash
-npm run tauri build                    # installer for this machine's OS
-docker compose run --rm builder        # Linux .deb/.AppImage/.rpm from any machine
-docker compose up app                  # the app in Docker, shown at http://localhost:6080/vnc.html
+npm run tauri build
 ```
+
+Installers land under `src-tauri/target/release/bundle/`. Linux packages can
+also be built with Docker from any machine:
+
+```bash
+docker compose run --rm builder
+```
+
+That writes into `./dist-linux/`. It does not start a long-running service.
+[BUILD.md](BUILD.md) covers universal macOS builds, the Windows cross-build,
+and the tag that makes CI produce all three operating systems.
+
+CI does not publish a release unless you push a `v*` tag, and even then the
+release is created as a **draft**. Publishing the draft is a separate, manual
+step. A tag without the updater signing secret fails rather than shipping an
+update installed copies cannot verify.
 
 ## Testing
 
 ```bash
-cd src-tauri && cargo test             # Rust unit tests
+cd src-tauri && cargo test --workspace
+npm run test:lib
+cd vscode-extension && npm ci && npx tsc -p . && node out/test/resolve.test.js && node out/test/gitrun.test.js
 ```
+
+`npm run test:lib` checks path joining and timestamp formatting. It does not
+launch the app and does not read your home directory.
+
+The behavioural suites live in `scripts/verify/`. They use throwaway
+repositories under the temp directory and a sandbox `HOME`. They do not use
+the network, a GitHub account, or a real SSH key.
+
+```bash
+bash scripts/verify/all.sh
+```
+
+Individual suites, and what each one needs, are listed in
+[scripts/verify/README.md](scripts/verify/README.md). On Windows, Git Bash can
+run them. Several suites still skip there until they have been re-proven
+against `GITSWITCH_DATA_DIR`. Do not remove that skip in order to "make CI
+green" without running the suite in a sandbox first.
+
+Headless UI checks (a built frontend, system Chrome, mocked or sandboxed
+backend):
+
+```bash
+npm run build
+cd scripts/verify/harness && npm ci
+node ui.mjs
+```
+
+`CHROME` overrides the browser path. Nothing in that harness is added to the
+app's own dependencies.
+
+## Troubleshooting
+
+**Every git command fails after a profile change.** A backslash in
+`~/.gitconfig` is an escape. Restore the newest `.gitconfig.backup.*` beside
+it, then open the app again so it rewrites the block with forward slashes.
+
+**`git config user.email` is not the profile's email.** The repository may
+set `user.email` in its own `.git/config`, which beats an include. Doctor
+reports that override. A folder typed in a different letter case, or reached
+through a symbolic link, is written both ways for that reason. On Windows,
+compare paths with forward slashes.
+
+**The push authenticated as the wrong account.** An `~/.ssh/config` `Host
+github.com` block that sets `IdentityFile` can pin one key for every GitHub
+remote. Doctor looks for that. Remotes that are still HTTPS use a credential
+helper, not the profile's key, until they are converted to SSH.
+
+**macOS says the app is damaged, or will not open.** The build is sealed and
+not notarized. Follow [First open on macOS](BUILD.md#first-open-on-macos).
+
+**Windows SmartScreen blocks the installer.** Expected for an unsigned build.
+More info → Run anyway. See [BUILD.md](BUILD.md#installing).
+
+**A push is refused and the message mentions GitSwitch.** That repository, or
+its profile, has pushes blocked, or the administrator-owned push lock is on.
+Fetch and pull still work. The message tells you what the lock does not stop.
+Do not look for a bypass in the error text. The app does not print one.
+
+**The in-app update is not offered.** 0.1.0 cannot verify 0.2.x updates.
+Install once from the release page. A draft release is invisible to installed
+copies until it is published.
+
+## Frequently asked questions
+
+**Does GitSwitch store my GitHub password?** No. Sign-in is the device flow or
+an existing `gh` login. Tokens stay on the Rust side. The command log replaces
+tokens, `Authorization` headers, and passwords in credential lines with `***`
+before they are stored.
+
+**Will it rewrite history that is already on GitHub?** Commit audit rewrites
+only commits that have not been pushed, and it keeps a backup branch. It does
+not force-push.
+
+**Can I use it without GitHub?** Folder rules and the git identity work for
+any host. Publishing, pull requests, account lists, and one-click key
+registration are GitHub. A remote URL pattern can match another host's URLs.
+There is no GitLab, Bitbucket, or Azure DevOps client in the app.
+
+**Does the push lock stop a determined user?** No. The app says this. It is
+an administrator-owned local rule. `GIT_CONFIG_NOSYSTEM=1`, an explicit
+`pushurl`, another git binary, or a copy of the repository elsewhere are
+outside it. Nothing is sent to GitHub to enforce it.
+
+**Where is the licence?** [MIT](LICENSE). Copyright 2026 Kshitij Bhardwaj.
+Dependencies stay under their own licences.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Issues
+use the templates in `.github/ISSUE_TEMPLATE/`. Security reports do not go in
+a public issue. See [SECURITY.md](SECURITY.md).
+
+The behaviour in [docs/FEATURES.md](docs/FEATURES.md) is deliberate, including
+the things the app refuses to do. A change that adds `--force`, drops a
+backup, or follows a path out of a repository will not be accepted.
+
+## Roadmap
+
+[ROADMAP.md](ROADMAP.md) lists work that is not done yet. It is not a release
+commitment.
+
+## Licence
+
+GitSwitch is released under the [MIT licence](LICENSE). Copyright 2026 Kshitij
+Bhardwaj.
+
+Dependencies are not relicensed. Their copyright notices and licence texts
+stay with those packages (`package-lock.json`, `Cargo.lock`, and the notices
+inside `node_modules` after install). Nothing in this change removes a
+third-party notice.
+
+The VS Code extension is under the same licence. Its package includes
+`vscode-extension/LICENSE`, which is the same text.
+
+## Support
+
+[SUPPORT.md](SUPPORT.md)
