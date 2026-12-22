@@ -435,7 +435,7 @@ struct Bar {
     no_taskbar: bool,
     /// When the bar last said where it is.
     beat: Option<Instant>,
-    /// "Put it back" generations already placed. A newer one places afresh.
+    /// "Put it back" generations already placed and drawn. A newer one places afresh.
     applied_reset: u64,
 }
 
@@ -720,7 +720,8 @@ impl Bar {
             (sh.view.clone(), sh.dock, sh.measured.clone(), sh.reset_gen)
         };
         // "Put it back": place beside the clock again, don't stay where the
-        // last look left it. Marked applied only once that place happens.
+        // last look left it. Marked applied only once that place is drawn: a
+        // draw that fails leaves it for the next look.
         let fresh_place = self.applied_reset != reset_gen;
         if view.up.is_empty() && view.down.is_empty() {
             return;
@@ -839,6 +840,9 @@ impl Bar {
         let margin = (4.0 * scale).round() as i32;
         let tray = tray_rect(tb);
         let horizontal = tr.right - tr.left >= tr.bottom - tr.top;
+        // Set when this look places afresh for "Put it back"; marked applied
+        // below, once drawn.
+        let mut placed_fresh = false;
         let (x, y, through, tray_left) = if horizontal {
             let tray_left = tray_left_of(tb, &tr);
             let now = (tr.left, tr.right, tray_left);
@@ -893,9 +897,7 @@ impl Bar {
                     // closing beside the clock cannot slide it left and right.
                     let at = if fresh_place { None } else { self.drawn.as_ref().filter(|_| self.shown).map(|d| d.x) };
                     let (x, through) = layout.settle(layout.preferred_x(dock), at);
-                    if fresh_place {
-                        self.applied_reset = reset_gen;
-                    }
+                    placed_fresh = fresh_place;
                     (x, y, through, tray_left)
                 }
             }
@@ -921,6 +923,11 @@ impl Bar {
             shared().placed = Some(([x, y, m.w, m.h], through));
             self.drawn = Some(d);
             self.force = false;
+        }
+        // Drawn now, or already drawn this way: "Put it back" is done. A
+        // failed draw returned above, so the next look places afresh again.
+        if placed_fresh {
+            self.applied_reset = reset_gen;
         }
         if !self.shown {
             // SAFETY: our own window; shown without taking the focus.
@@ -1499,6 +1506,20 @@ mod tests {
         let mut sh = shared();
         sh.dock = old_dock;
         sh.min_gen = old_min;
+    }
+
+    #[test]
+    fn a_press_or_a_drop_on_the_bar_does_not_wait_on_the_settings_lock() {
+        // That lock is held across file writes, and the bar's thread shares
+        // its input with the taskbar: the generation is read without it.
+        let held = super::super::lock();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(super::super::drag_generation());
+        });
+        let answered = rx.recv_timeout(Duration::from_secs(5)).is_ok();
+        drop(held);
+        assert!(answered, "drag_generation waited on the settings lock");
     }
 
     #[test]

@@ -27,6 +27,7 @@ use crate::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -236,6 +237,14 @@ pub struct BarText {
 /// (0xc0000139 at start, comctl32 v6's SetWindowSubclass and TaskDialogIndirect).
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
+/// Bumped by "Put it back". A drag saved under an older one is dropped,
+/// so a slow save cannot put the bar back where it was and then have the
+/// next click send it the other way. Kept out of `State` too: the taskbar
+/// bar's thread reads it, and that thread must never wait on `State`'s lock
+/// (held across file writes). Bumped under that lock, with the settings it
+/// goes with; `show` and `bar_docked` read it under the lock as well.
+static DOCK_GEN: AtomicU64 = AtomicU64::new(0);
+
 struct State {
     settings: Settings,
     prev: Option<(Instant, HashMap<String, [u64; 2]>)>,
@@ -257,10 +266,6 @@ struct State {
     dirty: bool,
     /// The last time the start-up entry was made to match: what failed.
     startup_error: Option<String>,
-    /// Bumped by "Put it back". A drag saved under an older one is dropped,
-    /// so a slow save cannot put the bar back where it was and then have the
-    /// next click send it the other way.
-    dock_gen: u64,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -283,7 +288,6 @@ fn state() -> &'static Mutex<State> {
             showing_text: false,
             dirty: true,
             startup_error: None,
-            dock_gen: 0,
         })
     })
 }
@@ -529,7 +533,9 @@ fn show(app: &AppHandle) {
         let mut st = lock();
         st.dirty = false;
         let (d, u, name) = source_rate(&st.settings.source, &st.ifaces, &st.rates);
-        (st.settings.clone(), d, u, name, st.showing_text, st.dock_gen)
+        // Read under the lock, like the bump in `bar_reset`: the generation
+        // matches the dock read with it.
+        (st.settings.clone(), d, u, name, st.showing_text, DOCK_GEN.load(Ordering::SeqCst))
     };
     let want = s.wants_tray_text();
     if let Some(tray) = app.tray_by_id(crate::tray::ID) {
@@ -650,11 +656,12 @@ pub(crate) fn bar_moved(_app: &AppHandle, x: i32, y: i32) {
 }
 
 /// The generation a drag should be saved under. A "Put it back" since then
-/// makes the save a no-op.
+/// makes the save a no-op. Read without the lock: the taskbar bar's thread
+/// asks for it, and must never wait.
 #[cfg(windows)]
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn drag_generation() -> u64 {
-    lock().dock_gen
+    DOCK_GEN.load(Ordering::SeqCst)
 }
 
 /// The speed bar was dragged along the taskbar: remembered (off the bar's thread).
@@ -663,7 +670,9 @@ pub(crate) fn drag_generation() -> u64 {
 pub(crate) fn bar_docked(dock: dock::Dock, gen: u64) {
     let mut st = lock();
     // "Put it back" won the race: this drag is from before that click.
-    if st.dock_gen != gen {
+    // Checked under the lock `bar_reset` bumps it under, so no reset can
+    // come between this check and the save.
+    if DOCK_GEN.load(Ordering::SeqCst) != gen {
         return;
     }
     st.settings.bar_dock = Some(dock);
@@ -675,7 +684,8 @@ pub(crate) fn bar_docked(dock: dock::Dock, gen: u64) {
 pub fn bar_reset(app: &AppHandle) {
     {
         let mut st = lock();
-        st.dock_gen = st.dock_gen.wrapping_add(1);
+        // Under the lock, together with the dock it clears (see `DOCK_GEN`).
+        DOCK_GEN.fetch_add(1, Ordering::SeqCst);
         st.settings.bar_dock = None;
         st.settings.bar_pos = None;
         st.dirty = true;
