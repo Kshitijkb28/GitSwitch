@@ -276,7 +276,7 @@ jobs:
       - name: The package carries the compiled entry point
         run: unzip -l *.vsix | grep -q 'extension/out/extension.js'
       - name: Keep the .vsix
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gitswitch-vscode
           path: vscode-extension/*.vsix
@@ -488,7 +488,7 @@ jobs:
       # When run manually (no tag), still expose the installers as artifacts
       - name: Upload installers as artifacts
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gitswitch-${{ matrix.platform }}
           path: |
