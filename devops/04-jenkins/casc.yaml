@@ -1,0 +1,25 @@
+# Jenkins, set up from this file instead of by clicking: "Configuration as
+# Code". Change a setting here and restart Jenkins (docker compose restart).
+jenkins:
+  systemMessage: >-
+    GitSwitch DevOps Lab. This Jenkins is set up by devops/04-jenkins/casc.yaml:
+    change the file, not the settings pages.
+  # Send no usage statistics to the Jenkins project.
+  noUsageStatistics: true
+  # Builds run on Jenkins itself, two at a time. Real setups run them on
+  # separate machines called agents; one PC keeps it simple.
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          name: Lab admin
+          # From .env, which start.sh makes. Never written in a file in git.
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: "http://localhost:8090/"

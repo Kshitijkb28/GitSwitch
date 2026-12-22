@@ -1,0 +1,75 @@
+# Watching the download site (lesson 7): Prometheus collects numbers,
+# Grafana draws them.
+#
+#   docker compose up -d --build                         start everything
+#   bash ../tools/traffic.sh http://127.0.0.1:8083 120    pretend visitors
+#
+#   the site        http://localhost:8083
+#   Grafana         http://localhost:3001   (opens on the "GitSwitch site" dashboard)
+#   Prometheus      http://localhost:9090   (Status > Target health, Alerts)
+#
+#   docker compose down -v                              stop and forget everything
+name: gitswitch-monitoring
+services:
+  # The download site, also writing its log to files the exporter can read.
+  site:
+    build: ../site
+    image: gitswitch-site:local
+    ports:
+      - "127.0.0.1:8083:80"
+    volumes:
+      - ../site/nginx/log-to-files.conf:/etc/nginx/site/logging/files.conf:ro
+      - site-logs:/var/log/site
+
+  # Our own exporter: the site's log as numbers (requests, downloads, times).
+  site-exporter:
+    image: python:3.14.10-alpine3.24
+    command: ["python", "-u", "/app/site-exporter.py"]
+    volumes:
+      - ./site-exporter.py:/app/site-exporter.py:ro
+      - site-logs:/var/log/site:ro
+
+  # NGINX's official exporter: Nginx's own counters from /nginx_status.
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.5.3
+    command: ["--nginx.scrape-uri=http://site:8080/nginx_status"]
+
+  # A visitor's view from outside: is the site up, and how fast does it answer?
+  blackbox:
+    image: prom/blackbox-exporter:v0.29.1
+
+  # Collects all the numbers every 10 seconds, keeps them, checks the alert rules.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+
+  # Draws the numbers. Anyone on this PC may look; nobody may change.
+  grafana:
+    image: grafana/grafana:13.3.2
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/site.json
+      # The dashboard's colors were checked against the dark theme.
+      GF_USERS_DEFAULT_THEME: dark
+      # Don't report usage or check for news and updates.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  site-logs:
+  prometheus-data:

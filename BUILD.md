@@ -84,7 +84,7 @@ GitSwitch drives the system's own git tooling, so these need to be installed:
 
 ### Prerequisites (all platforms)
 - [Rust](https://rustup.rs) (stable)
-- [Node.js](https://nodejs.org) 20+
+- [Node.js](https://nodejs.org) 20.19+ or 22.12+
 - Platform build tools (below)
 
 ### macOS

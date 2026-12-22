@@ -1,39 +1,111 @@
 # Dependency update pull requests only. This file does not publish a release
 # and does not touch signing secrets.
+#
+# Groups put several updates in one pull request. A package goes to the first
+# group it matches; an update that no group takes (a major, for example) gets
+# a pull request of its own. There is no labels key: labels set here replace
+# Dependabot's default labels, and one the repository lacks is dropped.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
-    labels:
-      - dependencies
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
-    labels:
-      - dependencies
+    open-pull-requests-limit: 3
+    groups:
+      # react-dom throws when the app starts unless react is the exact same
+      # version, so these four always move together, majors included.
+      react:
+        patterns:
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+      npm-minor-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # The Tauri CLI refuses to build when an npm package and its crate
+      # differ in major.minor. So Tauri moves by hand, npm and cargo in one
+      # change. Patch updates still come.
+      - dependency-name: "@tauri-apps/*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+      # package.json pins TypeScript to ~5.8: a newer one moves by hand.
+      - dependency-name: typescript
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
   - package-ecosystem: npm
     directory: /vscode-extension
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
-    labels:
-      - dependencies
+    open-pull-requests-limit: 2
+    groups:
+      extension-minor-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # vsce refuses to package when @types/vscode is newer than
+      # engines.vscode, so the two move together, by hand.
+      - dependency-name: "@types/vscode"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+      # The extension runs on the Node inside VS Code, not the newest Node:
+      # @types/node majors move by hand.
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+      # Pinned to ~5.8, as in the app.
+      - dependency-name: typescript
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+  # The headless browser suites' packages: once a month is enough.
   - package-ecosystem: npm
     directory: /scripts/verify/harness
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-    labels:
-      - dependencies
+      interval: monthly
+    open-pull-requests-limit: 1
+    ignore:
+      # A puppeteer-core major needs changes to the browser suites first
+      # (26.x broke the UI suite), so it moves by hand.
+      - dependency-name: puppeteer-core
+        update-types:
+          - "version-update:semver-major"
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
-    labels:
-      - dependencies
+    open-pull-requests-limit: 3
+    groups:
+      # Patch updates only: for a 0.x crate a minor update is a breaking
+      # change, so each minor gets a pull request of its own.
+      cargo-patch:
+        update-types:
+          - patch
+    ignore:
+      # Tauri moves by hand, together with its npm packages (see the npm
+      # entry for /).
+      - dependency-name: tauri
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+      - dependency-name: "tauri-*"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"

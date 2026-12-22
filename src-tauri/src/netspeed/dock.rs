@@ -1,9 +1,11 @@
 //! Where the speed bar sits on the Windows taskbar: in a free stretch between
 //! the taskbar's buttons, as close as it can be to where the person put it.
 //! That spot is kept as a distance from the notification area (or from the
-//! taskbar's left end, whichever it was dropped nearer), so it stays beside
-//! the clock when tray icons come and go or the screen changes. Pure, so it
-//! is tested on every platform.
+//! taskbar's left end, whichever it was dropped nearer), so a bar put beside
+//! the clock is placed beside the clock on any screen. When the app icons or
+//! the tray need its place, it moves to the nearest free spot and stays there,
+//! also after that place frees up again (see `settle`); a drag or "Put it
+//! back" places it afresh. Pure, so it is tested on every platform.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use serde::{Deserialize, Serialize};
