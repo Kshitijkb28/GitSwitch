@@ -32,11 +32,30 @@ never disagree.
 - `gitswitch.showStatusBar` (default `true`)
 - `gitswitch.warnOnMismatch` (default `true`)
 
+## Publication status
+
+Not published to the Visual Studio Marketplace or Open VSX. Install the
+`.vsix` from a GitHub release. The extension is MIT, same as the desktop app
+(`LICENSE` in this folder). `npm run package` includes that file. An icon is
+included for a future listing. Publishing still needs a Marketplace publisher
+login. Do not publish from this checkout until the maintainer says so.
+
+The extension's own `version` in `package.json` stays at `0.1.0` in git. A
+tagged CI run rewrites it to the release version before packing. A `.vsix`
+built from this checkout with `npm run package` is therefore `0.1.0` unless
+you change that field yourself.
+
 ## Install
 
+Download `gitswitch-<version>.vsix` from the GitHub release (or the
+`gitswitch-vscode` artifact of a CI run), then:
+
 ```bash
-code --install-extension gitswitch-0.1.0.vsix
+code --install-extension gitswitch-<version>.vsix
 ```
+
+or Extensions view → ⋯ → Install from VSIX…. To build it yourself:
+`npm ci && npm run package` (it compiles first).
 
 Requires `git` on PATH. The desktop app is optional — without it you still get
 the identity readout, just no profile comparison.

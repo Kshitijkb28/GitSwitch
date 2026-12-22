@@ -1,0 +1,12 @@
+# Written by Terraform (terraform apply). Don't edit it: change main.tf instead.
+[web]
+%{ for s in servers ~}
+${s.name} ansible_host=127.0.0.1 ansible_port=${s.ssh_port} site_url=http://127.0.0.1:${s.http_port}
+%{ endfor ~}
+
+[web:vars]
+ansible_user=deploy
+ansible_ssh_private_key_file=${key_file}
+# The lab's servers get new host keys at every apply, so they are not checked.
+# On a real server, remove this line: checking the key is what stops a fake server.
+ansible_ssh_common_args=-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null

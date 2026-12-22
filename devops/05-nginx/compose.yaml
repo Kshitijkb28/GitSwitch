@@ -1,0 +1,27 @@
+# A reverse proxy in front of two copies of the site (lesson 5).
+#
+#   docker compose up -d --build     start the proxy and both copies
+#   http://localhost:8085            the proxy (the only one you can reach)
+#   docker compose down              stop all three
+name: gitswitch-proxy
+services:
+  proxy:
+    image: nginx:1.30.8-alpine
+    ports:
+      - "127.0.0.1:8085:80"
+    volumes:
+      - ./proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - site-a
+      - site-b
+
+  # Two copies of the same image. They publish no port: only the proxy
+  # reaches them, by name, on the network Compose makes for these three.
+  site-a:
+    build: ../site
+    image: gitswitch-site:local
+    hostname: site-a
+  site-b:
+    build: ../site
+    image: gitswitch-site:local
+    hostname: site-b

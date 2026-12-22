@@ -54,6 +54,9 @@ pub struct AdviceCtx<'a> {
     pub url: Option<&'a str>,
     pub branch: Option<&'a str>,
     pub remote: Option<&'a str>,
+    /// The GitHub account the key signs in as, when it was asked (after
+    /// GitHub answered "Repository not found").
+    pub login: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq)]
@@ -62,6 +65,14 @@ pub struct Advice {
     pub guidance: String,
     /// Stable id the UI maps to a button. `None` means there is nothing to offer.
     pub action: Option<String>,
+    /// The page the action's button opens (GitHub's new-repository form,
+    /// filled in), when there is one.
+    pub link: Option<String>,
+    /// The remote the action acts on.
+    pub remote: Option<String>,
+    /// "owner/name" of a repository that doesn't exist on GitHub yet: what
+    /// the form that creates it starts from.
+    pub repo: Option<String>,
     pub git_said: String,
 }
 
@@ -70,6 +81,9 @@ fn advice(headline: &str, guidance: &str, action: Option<&str>, stderr: &str) ->
         headline: headline.to_string(),
         guidance: guidance.to_string(),
         action: action.map(|s| s.to_string()),
+        link: None,
+        remote: None,
+        repo: None,
         git_said: stderr.trim().to_string(),
     }
 }
@@ -120,12 +134,19 @@ pub fn explain(op: GitOp, stderr: &str, ctx: &AdviceCtx) -> Advice {
     if has("GitSwitch: commit blocked") {
         // Deliberately does not repeat the hook's own --no-verify suggestion:
         // the app fixes the identity instead of bypassing the check.
-        return advice(
-            "This folder's identity guard refused the commit.",
-            "The email git is configured with doesn't match the profile that owns this folder. Fix the identity in the Profiles page (or remove the repo-local override), then commit again.",
-            Some("fix-identity"),
-            s,
-        );
+        let said = |label: &str| {
+            s.lines()
+                .find_map(|l| l.trim().strip_prefix(label).map(|v| v.trim().to_string()))
+                .filter(|v| !v.is_empty())
+        };
+        let (expected, actual) = (said("this folder should commit as:"), said("git is currently configured as:"));
+        let guidance = match (expected, actual) {
+            (Some(e), Some(a)) => format!(
+                "The guard expects {e}; git is set to {a}. If {a} is this folder's profile email now, the guard is out of date: update it beside \"Committing as\". Otherwise fix the identity in the Profiles page (or remove the repo-local override), then commit again."
+            ),
+            _ => "The email git is configured with doesn't match the one this folder's guard expects. Fix the identity in the Profiles page (or remove the repo-local override), or update the guard beside \"Committing as\", then commit again.".to_string(),
+        };
+        return advice("This folder's identity guard refused the commit.", &guidance, Some("fix-identity"), s);
     }
 
     // --- Operation-specific ---
@@ -319,7 +340,7 @@ pub fn explain(op: GitOp, stderr: &str, ctx: &AdviceCtx) -> Advice {
             if has("invalid reference") || has("did not match any file(s) known to git") {
                 return advice(
                     "That branch doesn't exist here.",
-                    "Pick one from the list. A branch that only exists on the remote has to be checked out as a local branch first.",
+                    "Pick one from the list. A branch that is only on the remote is under Remote in Branches, where Check out makes a local branch that tracks it.",
                     None,
                     s,
                 );
@@ -422,7 +443,7 @@ pub fn explain(op: GitOp, stderr: &str, ctx: &AdviceCtx) -> Advice {
             if has("'lfs' is not a git command") || has("git-lfs: command not found") {
                 return advice(
                     "git-lfs isn't installed.",
-                    "This repository stores large files with Git LFS, but the git-lfs tool isn't on this Mac. Install it (brew install git-lfs), then pull the files again.",
+                    &format!("This repository stores large files with Git LFS, but the git-lfs tool isn't on this computer. Install it with {}, then pull the files again.", crate::lfs::install_hint()),
                     None,
                     s,
                 );
@@ -540,8 +561,15 @@ pub fn explain(op: GitOp, stderr: &str, ctx: &AdviceCtx) -> Advice {
         );
     }
 
-    // --- Transport: reuse the clone explainer rather than restate it ---
-    let delegated = crate::sparse::explain_clone_error(s, ctx.key_path, ctx.url.unwrap_or(""));
+    // --- The disk: a full one ends with the same lines as a dropped transfer ---
+    if let Some(d) = crate::sparse::disk_failure(s) {
+        return advice("The disk is full.", &d, None, s);
+    }
+
+    // --- Transport: reuse the clone explainer rather than restate it, in
+    // this operation's words (no "Clone as" here: the folder's profile decides) ---
+    let url = ctx.url.unwrap_or("");
+    let delegated = crate::sparse::explain_transport_error_as(s, ctx.key_path, url, false, ctx.login);
     if delegated.trim() != s.trim() {
         // It recognised the failure; it already ends with "git said: …".
         let hint = delegated
@@ -549,10 +577,22 @@ pub fn explain(op: GitOp, stderr: &str, ctx: &AdviceCtx) -> Advice {
             .next()
             .unwrap_or(&delegated)
             .to_string();
+        // No repository under the account's own name: GitHub's form to
+        // create it, filled in.
+        let missing = crate::sparse::missing_own_repository(s, url, ctx.login);
         return Advice {
-            headline: format!("The {} couldn't reach GitHub.", op.noun()),
+            headline: if crate::sparse::network_failure(s).is_some() {
+                format!("The {} couldn't reach the server.", op.noun())
+            } else if missing {
+                "GitHub has no repository at this address.".to_string()
+            } else {
+                format!("The {} was refused.", op.noun())
+            },
             guidance: hint,
             action: None,
+            link: if missing { crate::sparse::github_create_url(url) } else { None },
+            remote: ctx.remote.map(String::from),
+            repo: if missing { crate::repo_scan::parse_github_owner_name(url).map(|(o, n)| format!("{}/{}", o, n)) } else { None },
             git_said: s.trim().to_string(),
         };
     }
@@ -561,6 +601,9 @@ pub fn explain(op: GitOp, stderr: &str, ctx: &AdviceCtx) -> Advice {
         headline: format!("The {} failed.", op.noun()),
         guidance: String::new(),
         action: None,
+        link: None,
+        remote: None,
+        repo: None,
         git_said: s.trim().to_string(),
     }
 }
@@ -576,6 +619,22 @@ mod tests {
 
     fn ctx() -> AdviceCtx<'static> {
         AdviceCtx::default()
+    }
+
+    #[test]
+    fn a_push_to_a_repository_its_own_account_lacks_offers_to_create_it() {
+        let said = "ERROR: Repository not found.\nfatal: Could not read from remote repository.";
+        let own = AdviceCtx { url: Some("git@github.com:Me/brand-new.git"), login: Some("me"), key_path: Some("/k/id_me"), remote: Some("origin"), ..Default::default() };
+        let a = explain(GitOp::Push, said, &own);
+        assert_eq!(a.headline, "GitHub has no repository at this address.");
+        assert!(a.guidance.contains("There's no repository Me/brand-new on GitHub") && a.guidance.contains("id_me"), "{}", a.guidance);
+        assert_eq!(a.link.as_deref(), Some("https://github.com/new?owner=Me&name=brand-new&visibility=private"));
+        assert_eq!(a.remote.as_deref(), Some("origin"));
+        assert_eq!(a.repo.as_deref(), Some("Me/brand-new"));
+        // Someone else's: refused, and no form.
+        let other = explain(GitOp::Push, said, &AdviceCtx { login: Some("someone-else"), ..own.clone() });
+        assert_eq!(other.headline, "The push was refused.");
+        assert!(other.link.is_none() && other.guidance.contains("doesn't exist (check the address)"), "{}", other.guidance);
     }
 
     #[test]

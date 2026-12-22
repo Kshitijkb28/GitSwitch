@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/Kshitijkb28/GitSwitch/security/advisories/new
+    about: A vulnerability. Do not open a public issue. If this form is unavailable, see SECURITY.md.

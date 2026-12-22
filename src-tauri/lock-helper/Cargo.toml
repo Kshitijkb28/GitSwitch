@@ -2,6 +2,8 @@
 name = "gitswitch-lock-helper"
 version = "0.1.0"
 description = "GitSwitch's privileged lock helper: the only code that ever runs with administrator rights, and the remote helper that explains a refused push"
+authors = ["Kshitij Bhardwaj"]
+license = "MIT"
 edition = "2021"
 publish = false
 

@@ -1,5 +1,45 @@
 @import "tailwindcss";
 
+/* The window is dark everywhere — including the rubber-band area WebKit shows
+   past either end of a scroll, which it paints with the document's own
+   background. With the default white there, a trackpad swipe that overshoots
+   flashed (or left) a white band above the dark page. */
+html,
+body {
+  background-color: #18181b; /* zinc-900, the app shell's colour */
+  color-scheme: dark;
+  overscroll-behavior: none;
+}
+
+/* The ring for keyboard focus. WebView2 and WebKit also draw it when a text
+   field is clicked. It sits in Tailwind's base layer, so a component's own focus
+   style (focus:outline-none with a ring or border) replaces it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid #34d399;
+    outline-offset: 2px;
+  }
+}
+
+/* Off-screen until a keyboard user tabs to it. In the components layer, so
+   utility classes can still change it. */
+@layer components {
+  .skip-link {
+    position: absolute;
+    left: 0.5rem;
+    top: 0.5rem;
+    z-index: 50;
+    transform: translateY(-200%);
+    background: #27272a;
+    color: #6ee7b7;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+  }
+  .skip-link:focus {
+    transform: none;
+  }
+}
+
 @keyframes toastIn {
   from {
     opacity: 0;

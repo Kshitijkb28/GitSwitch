@@ -1,0 +1,44 @@
+name: Feature request
+description: A change to behaviour that is not in the app today
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read docs/FEATURES.md first. If the app already does this, this is a documentation issue, not a feature.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: The situation the app does not handle.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Profiles and identity
+        - SSH
+        - Repository page
+        - GitHub
+        - Ports or workspaces
+        - VS Code extension
+        - Install or packaging
+        - Other
+    validations:
+      required: true

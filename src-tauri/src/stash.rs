@@ -379,9 +379,9 @@ async fn diff_bytes(repo: &str, args: &[&str]) -> Result<Vec<u8>, AppError> {
 /// commit) and, when there is a third parent, the untracked files.
 async fn stash_files(repo: &str, rec: &StashRecord) -> Result<Vec<StashFile>, AppError> {
     let base = format!("{}^1", rec.oid);
-    let raw = diff_bytes(repo, &["diff", "--name-status", "-z", "--no-color", "--no-ext-diff", &base, &rec.oid]).await?;
+    let raw = diff_bytes(repo, &["diff", "--name-status", "-z", "--no-color", "--no-ext-diff", &base, &rec.oid, "--"]).await?;
     let mut files = parse_name_status(&raw);
-    let raw = diff_bytes(repo, &["diff", "--numstat", "-z", "--no-color", "--no-ext-diff", &base, &rec.oid]).await?;
+    let raw = diff_bytes(repo, &["diff", "--numstat", "-z", "--no-color", "--no-ext-diff", &base, &rec.oid, "--"]).await?;
     let stats = git_status::parse_numstat(&raw);
     for f in files.iter_mut() {
         if let Some((a, r, _)) = stats.get(&f.path) {
@@ -392,7 +392,7 @@ async fn stash_files(repo: &str, rec: &StashRecord) -> Result<Vec<StashFile>, Ap
     if rec.parents >= 3 {
         let third = format!("{}^3", rec.oid);
         let empty = empty_tree(repo).await?;
-        let raw = diff_bytes(repo, &["diff", "--numstat", "-z", "--no-color", "--no-ext-diff", &empty, &third]).await?;
+        let raw = diff_bytes(repo, &["diff", "--numstat", "-z", "--no-color", "--no-ext-diff", &empty, &third, "--"]).await?;
         let stats = git_status::parse_numstat(&raw);
         // ls-tree, not the numstat, is the list: an empty new file has no numstat line.
         let out = GitCmd::at(repo)

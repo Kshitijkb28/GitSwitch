@@ -1,0 +1,40 @@
+# What Prometheus collects ("scrapes"), from where, and how often.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+# When to raise an alarm: see alerts.yml, and http://localhost:9090/alerts.
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # Prometheus' own numbers.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Our exporter: requests by status, downloads by platform, answer times.
+  - job_name: site
+    static_configs:
+      - targets: ["site-exporter:9180"]
+
+  # Nginx's own counters: connections, requests (the official exporter).
+  - job_name: nginx
+    static_configs:
+      - targets: ["nginx-exporter:9113"]
+
+  # A visitor's view: Blackbox opens http://site/health every 10 seconds and
+  # reports whether it answered (probe_success) and how fast.
+  - job_name: site-probe
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://site/health"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
