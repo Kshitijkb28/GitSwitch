@@ -11,6 +11,28 @@ body {
   overscroll-behavior: none;
 }
 
+/* Keyboard focus is visible. Mouse clicks do not draw the ring. */
+:focus-visible {
+  outline: 2px solid #34d399;
+  outline-offset: 2px;
+}
+
+/* Off-screen until a keyboard user tabs to it. */
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 50;
+  transform: translateY(-200%);
+  background: #27272a;
+  color: #6ee7b7;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+}
+.skip-link:focus {
+  transform: none;
+}
+
 @keyframes toastIn {
   from {
     opacity: 0;

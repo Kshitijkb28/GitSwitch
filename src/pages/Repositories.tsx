@@ -560,7 +560,7 @@ export function Repositories() {
                   {filtered.length !== listing.repos.length &&
                     ` (${listing.repos.length.toLocaleString()} in total)`}
                   {" · "}
-                  {clonedCount.toLocaleString()} already on this Mac · signed in as{" "}
+                  {clonedCount.toLocaleString()} already on this computer · signed in as{" "}
                   <span className="font-mono text-zinc-400">{listing.login}</span>
                   {moreComing && (
                     <span className="inline-flex items-center gap-1 text-emerald-400/90">

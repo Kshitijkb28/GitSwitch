@@ -4344,10 +4344,10 @@ try {
       await sleep(1200);
       const s = await text(page);
       ok("a folder deleted since the drawer listed it gets no shell", !(await opens(page)).includes(gone.path), JSON.stringify(await opens(page)));
-      ok("  the drawer goes back to the page's folder, and says why", (await opens(page)).at(-1) === "/repos/gitswitch" && s.includes("gone-clone is no longer on this Mac"), JSON.stringify(await opens(page)));
+      ok("  the drawer goes back to the page's folder, and says why", (await opens(page)).at(-1) === "/repos/gitswitch" && s.includes("gone-clone is no longer on this computer"), JSON.stringify(await opens(page)));
       await page.evaluate(() => document.querySelector('[aria-label="Close this note"]')?.click());
       await sleep(150);
-      ok("  and that note can be closed, leaving the terminal open", !(await text(page)).includes("gone-clone is no longer on this Mac") && (await opens(page)).at(-1) === "/repos/gitswitch");
+      ok("  and that note can be closed, leaving the terminal open", !(await text(page)).includes("gone-clone is no longer on this computer") && (await opens(page)).at(-1) === "/repos/gitswitch");
       ok("  and no error is left on screen", !s.includes("no longer exists on disk"));
       await page.close();
     }

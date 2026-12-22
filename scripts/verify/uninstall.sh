@@ -14,7 +14,7 @@ source "$(dirname "$0")/lib.sh"
 verify_init uninstall "Uninstall Tester" "un@example.test"
 SB="$(realdir "$SB")"
 if command -v cygpath >/dev/null 2>&1; then
-  echo "uninstall suite: skipped on Windows (the profile store does not follow HOME there)"
+  echo "uninstall suite: skipped on Windows (not yet re-proven against GITSWITCH_DATA_DIR)"
   verify_result
   exit $?
 fi

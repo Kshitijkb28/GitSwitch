@@ -14,11 +14,11 @@ set -u
 source "$(dirname "$0")/lib.sh"
 verify_init findrepos "Find Tester" "find@example.test"
 SB="$(realdir "$SB")"
-# The profile store lives in the platform data dir, which follows HOME on
-# macOS and Linux but not on Windows: there the store would be the real one.
-# The walk itself is covered on Windows by the unit tests in find_clones.rs.
+# lib.sh points a debug build at the sandbox (`GITSWITCH_DATA_DIR`,
+# `GITSWITCH_HOME`). This suite still skips on Windows until that path has
+# been seen green. The walk itself is covered on Windows by find_clones.rs.
 if command -v cygpath >/dev/null 2>&1; then
-  echo "find-repositories suite: skipped on Windows (the profile store does not follow HOME there)"
+  echo "find-repositories suite: skipped on Windows (not yet re-proven against GITSWITCH_DATA_DIR)"
   verify_result
   exit $?
 fi

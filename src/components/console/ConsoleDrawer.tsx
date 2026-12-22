@@ -111,7 +111,7 @@ export function ConsoleDrawer() {
   const [present, setPresent] = useState<{ path: string; exists: boolean } | null>(null);
   /** The folder that was gone, and the one the drawer opened instead. */
   const [gone, setGone] = useState<{ from: string; to: string } | null>(null);
-  /** The person read the "no longer on this Mac" note and closed it. */
+  /** The person read the "no longer on this computer" note and closed it. */
   const [goneSeen, setGoneSeen] = useState<string | null>(null);
   useEffect(() => {
     if (!started || !repo) return;
@@ -375,7 +375,7 @@ export function ConsoleDrawer() {
       {gone && gone.to === repo && goneSeen !== gone.from && (
         <div className="flex shrink-0 items-start gap-2 border-b border-zinc-800 px-3 py-1.5" title={gone.from}>
           <p className="min-w-0 flex-1 text-[11px] text-amber-300/80 break-words">
-            {baseName(gone.from)} is no longer on this Mac, so the terminal opened in {baseName(repo)} instead.
+            {baseName(gone.from)} is no longer on this computer, so the terminal opened in {baseName(repo)} instead.
           </p>
           <button
             type="button"
@@ -394,7 +394,7 @@ export function ConsoleDrawer() {
           </Suspense>
         ) : repo && present?.path === repo && !present.exists ? (
           <p className="p-3 text-sm text-zinc-500 break-words">
-            {repo} is no longer on this Mac. Pick a repository and a shell opens in that folder.
+            {repo} is no longer on this computer. Pick a repository and a shell opens in that folder.
           </p>
         ) : repo ? (
           <p className="p-3 text-sm text-zinc-500">Starting a shell…</p>

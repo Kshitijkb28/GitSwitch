@@ -94,7 +94,10 @@ function App() {
   // page's on Windows. The sidebar fits the default window (650 high).
   return (
     <div className="flex h-screen overflow-hidden bg-zinc-900 text-zinc-100">
-      <nav className="w-56 shrink-0 border-r border-zinc-800 flex flex-col">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <nav aria-label="Primary" className="w-56 shrink-0 border-r border-zinc-800 flex flex-col">
         <div className="p-4 border-b border-zinc-800">
           <h1 className="text-lg font-bold tracking-tight">
             <span className="text-emerald-400">Git</span>Switch
@@ -157,13 +160,15 @@ function App() {
             type="button"
             onClick={toggleConsole}
             title="A shell in the selected repository (Ctrl/Cmd + `)"
+            aria-pressed={consoleOpen}
+            aria-keyshortcuts="Control+` Meta+`"
             className={`w-full flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm transition-colors cursor-pointer ${
               consoleOpen
                 ? "bg-emerald-500/10 text-emerald-400"
                 : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
             }`}
           >
-            <SquareTerminal size={18} />
+            <SquareTerminal size={18} aria-hidden="true" />
             Terminal
           </button>
         </div>
@@ -182,6 +187,8 @@ function App() {
       </nav>
 
       <main
+        id="main"
+        tabIndex={-1}
         className="flex-1 min-w-0 overflow-y-auto p-6"
         // --gs-covered: how much of the window the terminal drawer covers, for panels that
         // stay pinned on screen while the page scrolls (the History tab's branches).
@@ -229,6 +236,7 @@ function SidebarLink({
     <NavLink
       to={to}
       end
+      {...(active !== undefined ? { "aria-current": active ? ("page" as const) : undefined } : {})}
       className={({ isActive }) => {
         const highlighted = active !== undefined ? active : isActive;
         return `flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
@@ -238,7 +246,7 @@ function SidebarLink({
         }`;
       }}
     >
-      {icon}
+      <span aria-hidden="true">{icon}</span>
       {children}
     </NavLink>
   );
