@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Routes, Route, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Routes, Route, Link, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { readPersisted, writePersisted } from "./lib/persist";
@@ -188,8 +188,11 @@ function App() {
 
       <main
         id="main"
+        // The skip link's target, with no focus ring: a click on an empty part of
+        // the page focuses it too, and in WebView2 the next key press would then
+        // draw the ring around the whole page.
         tabIndex={-1}
-        className="flex-1 min-w-0 overflow-y-auto p-6"
+        className="flex-1 min-w-0 overflow-y-auto p-6 outline-none"
         // --gs-covered: how much of the window the terminal drawer covers, for panels that
         // stay pinned on screen while the page scrolls (the History tab's branches).
         style={consoleOpen ? ({ paddingBottom: consoleHeight + 24, "--gs-covered": `${consoleHeight}px` } as CSSProperties) : undefined}
@@ -232,20 +235,25 @@ function SidebarLink({
   children: React.ReactNode;
   active?: boolean;
 }) {
+  const linkClass = (highlighted: boolean) =>
+    `flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+      highlighted
+        ? "bg-zinc-800 text-emerald-400"
+        : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50"
+    }`;
+  // NavLink sets aria-current only when its own address is the page; a value
+  // passed in cannot turn it on. A link also lit for the pages under it (Profiles
+  // on a profile's form) is a plain Link that sets aria-current itself.
+  if (active !== undefined) {
+    return (
+      <Link to={to} aria-current={active ? "page" : undefined} className={linkClass(active)}>
+        <span aria-hidden="true">{icon}</span>
+        {children}
+      </Link>
+    );
+  }
   return (
-    <NavLink
-      to={to}
-      end
-      {...(active !== undefined ? { "aria-current": active ? ("page" as const) : undefined } : {})}
-      className={({ isActive }) => {
-        const highlighted = active !== undefined ? active : isActive;
-        return `flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-          highlighted
-            ? "bg-zinc-800 text-emerald-400"
-            : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50"
-        }`;
-      }}
-    >
+    <NavLink to={to} end className={({ isActive }) => linkClass(isActive)}>
       <span aria-hidden="true">{icon}</span>
       {children}
     </NavLink>
