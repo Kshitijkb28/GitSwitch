@@ -87,5 +87,5 @@ windows-sys = { version = "0.59", features = [
 # tauri and tao already build, so nothing new is compiled but this module.
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility"] }
 # The Uninstall tab: the installed programs' uninstall entries, both registry views.
-winreg = "0.55"
+winreg = "0.56"
 
