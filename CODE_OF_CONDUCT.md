@@ -53,12 +53,19 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behaviour may be
-reported to the maintainer, Kshitij Bhardwaj, via their GitHub profile:
-<https://github.com/Kshitijkb28>.
+reported privately:
 
-There is no separate email address published for this project. Do not ask
-another contributor for a private contact, and do not include someone else's
-private information in a report.
+- On GitHub, open the **...** menu of the comment, issue or pull request and
+  choose **Report content**, or use **Block or report** on the person's
+  profile. GitHub's staff receive these reports; they are not public.
+- A security problem goes through
+  [private vulnerability reporting](https://github.com/Kshitijkb28/GitSwitch/security/advisories/new)
+  (see [SECURITY.md](SECURITY.md)).
+
+The maintainer, Kshitij Bhardwaj (<https://github.com/Kshitijkb28>), handles
+what reaches the project. There is no separate email address published for
+this project. Do not ask another contributor for a private contact, and do not
+include someone else's private information in a report.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The project is licensed under MIT, copyright 2026 Kshitij Bhardwaj. See `LICENSE`. The VS Code extension package includes the licence and an icon.
 - The README is a short introduction, and the full feature list is in `docs/FEATURES.md`. Added a contributor guide, a code of conduct, security and support pages, a roadmap, `docs/ARCHITECTURE.md`, screenshots, issue and pull request templates, and unsubmitted WinGet, Scoop and Homebrew drafts in `packaging/`.
 - Dependabot groups minor and patch updates, and keeps react, react-dom and their types in one pull request. It no longer proposes Tauri minor or major updates (Tauri's npm packages and crates move together, by hand), TypeScript minor or major updates, or majors of `@types/vscode`, the extension's `@types/node` and `puppeteer-core`. CI runs once per Dependabot update instead of twice.
+- Security problems can be reported privately on GitHub (private vulnerability reporting is on), and the code of conduct names GitHub's private reporting routes.
 - Dependency updates: serde_json 1.0.157, uuid 1.29.3, sha2 0.11.3, react-router-dom 7.18.8, @tailwindcss/vite 4.3.5, and a newer pin of the `dtolnay/rust-toolchain` action.
 - A hands-on DevOps learning lab in `devops/`: ten lessons, from what DevOps is and Linux basics to Terraform and Ansible, built around a small GitSwitch download site, with its own GitHub Actions workflow.
 
