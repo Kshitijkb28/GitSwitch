@@ -1524,7 +1524,7 @@ dependencies = [
  "tokio",
  "trash",
  "uuid",
- "windows 0.61.3",
+ "windows 0.62.2",
  "windows-sys 0.59.0",
  "winreg 0.55.0",
 ]
